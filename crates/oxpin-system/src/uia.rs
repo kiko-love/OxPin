@@ -77,7 +77,8 @@ impl RegionDetector {
         request_rx: Receiver<[i32; 2]>,
         result_tx: std::sync::mpsc::Sender<Option<SnapRect>>,
     ) {
-        Self::spawn_picker(
+        Self::run_picker(
+            false,
             move || request_rx.recv().ok().map(|p| (Instant::now(), p)),
             move |_, _, regions, _| result_tx.send(regions.first().copied()).is_ok(),
         );
@@ -85,6 +86,14 @@ impl RegionDetector {
 
     /// 返回从最内层控件到顶层窗口的候选区域。仅传递几何数据。
     pub fn spawn_picker(
+        next: impl FnMut() -> Option<(Instant, [i32; 2])> + Send + 'static,
+        publish: impl FnMut(Instant, [i32; 2], Vec<SnapRect>, bool) -> bool + Send + 'static,
+    ) {
+        Self::run_picker(true, next, publish);
+    }
+
+    fn run_picker(
+        can_retry: bool,
         mut next: impl FnMut() -> Option<(Instant, [i32; 2])> + Send + 'static,
         mut publish: impl FnMut(Instant, [i32; 2], Vec<SnapRect>, bool) -> bool + Send + 'static,
     ) {
@@ -97,7 +106,12 @@ impl RegionDetector {
                 let mut snapshot = Snapshot::default();
                 while let Some((session, at)) = next() {
                     let before = snapshot.key;
-                    let regions = regions_at(automation.as_ref(), &mut snapshot, session, at);
+                    let mut regions = regions_at(automation.as_ref(), &mut snapshot, session, at);
+                    // Chromium may expose just the whole document before its first
+                    // accessibility update. Do not commit that provisional click.
+                    if can_retry && snapshot.wait_for_document(session, &regions) {
+                        regions.clear();
+                    }
                     let retry = before != snapshot.key && snapshot.refresh_at.is_some();
                     if !publish(session, at, regions, retry) {
                         break;
@@ -297,16 +311,28 @@ struct Snapshot {
     key: Option<(Instant, HWND, SnapRect)>,
     rects: Vec<SnapRect>,
     refresh_at: Option<Instant>,
+    chromium: bool,
 }
 
-fn lazy_provider(hwnd: HWND) -> bool {
+fn window_class(hwnd: HWND) -> String {
     let mut class = [0u16; 128];
     let len = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
-    let name = String::from_utf16_lossy(&class[..len]);
-    name.starts_with("Chrome_WidgetWin") || name.starts_with("Qt") || name.starts_with("WeChat")
+    String::from_utf16_lossy(&class[..len])
 }
 
 impl Snapshot {
+    fn wait_for_document(&self, session: Instant, regions: &[SnapRect]) -> bool {
+        let Some((start, _, window)) = self.key else {
+            return false;
+        };
+        self.chromium
+            && self.refresh_at.is_some()
+            && start == session
+            && regions.last() == Some(&window)
+            && regions
+                .first()
+                .is_some_and(|r| r.area() > window.area() / 2)
+    }
     fn load(
         &mut self,
         session: Instant,
@@ -318,8 +344,11 @@ impl Snapshot {
         if self.key != Some(key) {
             self.rects = query();
             self.key = Some(key);
+            let class = window_class(hwnd);
+            self.chromium = class.starts_with("Chrome_WidgetWin");
             self.refresh_at =
-                lazy_provider(hwnd).then(|| Instant::now() + std::time::Duration::from_millis(150));
+                (self.chromium || class.starts_with("Qt") || class.starts_with("WeChat"))
+                    .then(|| Instant::now() + std::time::Duration::from_millis(150));
         } else if self
             .refresh_at
             .is_some_and(|deadline| Instant::now() >= deadline)
@@ -526,6 +555,25 @@ mod tests {
         assert_eq!(clipped, rect(220, 100, 80, 60));
         assert!(clipped.contains(290, 120));
         assert!(!rect(210, 100, 80, 32).contains(290, 120));
+    }
+
+    #[test]
+    fn cold_browser_container_waits_for_controls_but_never_blocks_after_refresh() {
+        let start = Instant::now();
+        let outer = rect(0, 0, 1000, 700);
+        let page = rect(4, 70, 992, 630);
+        let mut snapshot = Snapshot {
+            key: Some((start, HWND::default(), outer)),
+            refresh_at: Some(start),
+            chromium: true,
+            ..Default::default()
+        };
+        assert!(snapshot.wait_for_document(start, &[page, outer]));
+        assert!(!snapshot.wait_for_document(start, &[rect(45, 123, 150, 42), page, outer]));
+        assert!(!snapshot.wait_for_document(start + std::time::Duration::from_secs(1), &[outer]));
+        assert!(!snapshot.wait_for_document(start, &[rect(0, 0, 900, 640)]));
+        snapshot.refresh_at = None;
+        assert!(!snapshot.wait_for_document(start, &[page, outer]));
     }
 
     #[test]

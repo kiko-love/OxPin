@@ -208,6 +208,9 @@ fn render_offscreen() {
                             );
                             assert!(ov.selection.is_none());
                             let at = ov.picker.requested.unwrap();
+                            // A provisional document result must not consume the click.
+                            ov.set_snap(at, Vec::new(), cx);
+                            assert!(ov.selection.is_none());
                             // A slow first UIA query must still resolve the same click.
                             ov.pending_click.as_mut().unwrap().0 -=
                                 std::time::Duration::from_millis(270);

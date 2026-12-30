@@ -12,6 +12,81 @@ impl SnapRect {
     pub(super) fn contains(self, [x, y]: [i32; 2]) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
     }
+    /// UIA rounds subpixel bounds outwards. For a flat rectangular control,
+    /// trim a single background row/column only when all four edges agree
+    /// on both colors. Never alter the source, a parent or a manual selection.
+    pub(super) fn align_flat_edges(self, at: [i32; 2], pixels: &[u8], size: (u32, u32)) -> Self {
+        let (width, height) = size;
+        if self.x < 1
+            || self.y < 1
+            || self.w < 16
+            || self.h < 16
+            || i64::from(self.x) + i64::from(self.w) >= i64::from(width)
+            || i64::from(self.y) + i64::from(self.h) >= i64::from(height)
+            || (width as usize)
+                .checked_mul(height as usize)
+                .and_then(|n| n.checked_mul(4))
+                != Some(pixels.len())
+        {
+            return self;
+        }
+        let pixel = |x: usize, y: usize| {
+            let start = (y * width as usize + x) * 4;
+            &pixels[start..start + 3]
+        };
+        let l = self.x as usize;
+        let t = self.y as usize;
+        let r = l + self.w as usize - 1;
+        let b = t + self.h as usize - 1;
+        let background = pixel(l - 1, t + self.h as usize / 4);
+        let fill = pixel(l + 2, t + self.h as usize / 4);
+        if !background
+            .iter()
+            .zip(fill)
+            .any(|(a, b)| a.abs_diff(*b) >= 24)
+        {
+            return self;
+        }
+        let mut trim = [0; 4];
+        for (i, part) in [1, 2, 6, 7].into_iter().enumerate() {
+            let x = l + self.w as usize * part / 8;
+            let y = t + self.h as usize * part / 8;
+            for (side, (outside, edge, inside)) in [
+                (pixel(l - 1, y), pixel(l, y), pixel(l + 1, y)),
+                (pixel(r + 1, y), pixel(r, y), pixel(r - 1, y)),
+                (pixel(x, t - 1), pixel(x, t), pixel(x, t + 1)),
+                (pixel(x, b + 1), pixel(x, b), pixel(x, b - 1)),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if outside != background || inside != fill || (edge != fill && edge != background) {
+                    return self;
+                }
+                let extra = i32::from(edge == background);
+                if i > 0 && trim[side] != extra {
+                    return self;
+                }
+                trim[side] = extra;
+            }
+        }
+        let [left, right, top, bottom] = trim;
+        // A partial outline or a shadow is content, even between probes.
+        if (left != 0 && (t..=b).any(|y| pixel(l, y) != background))
+            || (right != 0 && (t..=b).any(|y| pixel(r, y) != background))
+            || (top != 0 && (l..=r).any(|x| pixel(x, t) != background))
+            || (bottom != 0 && (l..=r).any(|x| pixel(x, b) != background))
+        {
+            return self;
+        }
+        let aligned = Self {
+            x: self.x + left,
+            y: self.y + top,
+            w: self.w - left - right,
+            h: self.h - top - bottom,
+        };
+        if aligned.contains(at) { aligned } else { self }
+    }
     pub(super) fn rect(self, scale: f32) -> SelRect {
         SelRect::from_two(
             (self.x as f32 / scale, self.y as f32 / scale),
@@ -174,6 +249,36 @@ impl SelRect {
 #[cfg(test)]
 mod tests {
     use super::{Picker, SelRect, SnapRect};
+
+    #[test]
+    fn snap_only_trims_confirmed_background_outside_a_flat_control() {
+        let mut bgra = vec![240; 90 * 56 * 4];
+        let target = SnapRect {
+            x: 12,
+            y: 8,
+            w: 64,
+            h: 36,
+        };
+        for y in 8..44 {
+            bgra[(y * 90 + 12) * 4..(y * 90 + 76) * 4].fill(64);
+        }
+        let check = |rect: SnapRect, bytes: &[u8]| rect.align_flat_edges([50, 32], bytes, (90, 56));
+        let loose = SnapRect {
+            x: 11,
+            y: 7,
+            w: 66,
+            h: 38,
+        };
+        assert_eq!(check(loose, &bgra), target);
+        assert_eq!(check(SnapRect { h: 37, ..target }, &bgra), target);
+        assert_eq!(check(target, &bgra), target);
+        assert_eq!(loose.align_flat_edges([11, 32], &bgra, (90, 56)), loose);
+        assert_eq!(check(loose, &bgra[4..]), loose);
+        let clipped = SnapRect { x: -2, ..target };
+        assert_eq!(check(clipped, &bgra), clipped);
+        bgra[(44 * 90 + 25) * 4] = 11;
+        assert_eq!(check(loose, &bgra), loose);
+    }
 
     #[test]
     fn both_drag_directions_include_the_last_pixel_at_every_scale() {

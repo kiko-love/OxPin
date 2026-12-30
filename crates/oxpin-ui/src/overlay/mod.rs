@@ -202,13 +202,12 @@ impl OverlayWindow {
     }
     pub(super) fn retry_snap(&self, session: Instant) {
         if self.session == session
-            && self.origin.is_none()
             && self.selection.is_none()
             && let Some(at) = self.picker.requested
         {
             let _ = self
                 .snap_tx
-                .try_send((session, self.edit.desktop.global(at)));
+                .force_send((session, self.edit.desktop.global(at)));
         }
     }
 
@@ -233,18 +232,23 @@ impl OverlayWindow {
         }
         let bounds = self.edit.desktop;
         let at = bounds.local(at);
-        let regions = regions
+        let mut regions: Vec<SnapRect> = regions
             .into_iter()
             .map(|r| r.from_desktop(bounds))
             .collect();
+        if regions.len() > 1
+            && let Some(pixels) = self.image.as_bytes(0)
+        {
+            regions[0] = regions[0].align_flat_edges(at, pixels, self.size);
+        }
         let changed = self.picker.update(at, regions);
         if self.origin.is_some() {
             return;
         }
         if self.picker.requested == Some(at)
+            && let Some(hit) = self.picker.current()
             && let Some((when, scale)) = self.pending_click.take()
             && when.elapsed() < std::time::Duration::from_millis(500)
-            && let Some(hit) = self.picker.current()
         {
             self.select(hit.rect(scale), scale, cx);
             cx.notify();
