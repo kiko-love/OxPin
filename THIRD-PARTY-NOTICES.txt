@@ -509,17 +509,27 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 
 ----- Apache-2.0 -----
+windows 0.101.0
 windows 0.62.2
+windows-collections 0.101.0
 windows-collections 0.3.2
+windows-core 0.101.0
 windows-core 0.62.2
+windows-future 0.101.0
 windows-future 0.3.2
+windows-implement 0.101.0
 windows-implement 0.60.2
+windows-interface 0.101.0
 windows-interface 0.59.3
 windows-link 0.101.0
 windows-link 0.2.1
+windows-numerics 0.101.0
 windows-numerics 0.3.1
+windows-reference 0.101.0
 windows-registry 0.6.1
+windows-result 0.101.0
 windows-result 0.4.1
+windows-strings 0.101.0
 windows-strings 0.5.1
 windows-sys 0.101.0
 windows-sys 0.59.0
@@ -527,7 +537,9 @@ windows-sys 0.60.2
 windows-sys 0.61.2
 windows-targets 0.52.6
 windows-targets 0.53.5
+windows-threading 0.101.0
 windows-threading 0.2.1
+windows-time 0.101.0
 windows_x86_64_msvc 0.52.6
 windows_x86_64_msvc 0.53.1
 
