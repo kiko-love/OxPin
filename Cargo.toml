@@ -11,6 +11,8 @@ publish = false
 
 [workspace.dependencies]
 jiff = "1.1.1"
+# Windows menus and tray icons use Win32, without the optional GTK backends.
+muda = { version = "0.21.2", default-features = false }
 
 [profile.release]
 lto = "thin"
