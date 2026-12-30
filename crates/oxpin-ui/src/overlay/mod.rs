@@ -139,7 +139,7 @@ impl OverlayWindow {
             magnifier: true,
             focus,
             finish_tx,
-            first: std::env::var_os("OXPIN_METRICS").map(|_| timing),
+            first: Some(timing),
             previous_frame: None,
             metrics: std::env::var_os("OXPIN_METRICS").map(|_| Vec::with_capacity(512)),
         };
@@ -523,14 +523,24 @@ impl Render for OverlayWindow {
         let viewport = window.viewport_size();
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
         if let Some(timing) = self.first.take() {
-            let first = timing.start.elapsed().as_micros();
-            // 集中在后续帧写出，避免重定向 stderr 干扰首帧计时。
-            window.on_next_frame(move |_, _| {
-                eprintln!(
-                    "[oxpin] capture={}us first-render={first}us next-frame={}us viewport={width}x{height} scale={scale}",
-                    timing.capture.as_micros(), timing.start.elapsed().as_micros()
-                );
-            });
+            // Cold WinML initialization can contend with D3D setup even on a
+            // worker. Submit the interactive frame before scheduling the load.
+            if self.quick_text {
+                window.on_next_frame(|_, cx| {
+                    cx.background_executor()
+                        .spawn(async { oxpin_ocr::preload() })
+                        .detach();
+                });
+            }
+            if self.metrics.is_some() {
+                let first = timing.start.elapsed().as_micros();
+                window.on_next_frame(move |_, _| {
+                    eprintln!(
+                        "[oxpin] capture={}us first-render={first}us next-frame={}us viewport={width}x{height} scale={scale}",
+                        timing.capture.as_micros(), timing.start.elapsed().as_micros()
+                    );
+                });
+            }
         }
         if (self.origin.is_some() || self.active.is_some())
             && let Some(times) = &mut self.metrics

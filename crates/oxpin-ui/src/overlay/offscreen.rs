@@ -444,6 +444,14 @@ fn editor_interactions() {
                     .update(cx, |_, w, cx| {
                         let s = w.scale_factor();
                         let pos = |x: i32, y: i32| point(px(x as f32 / s), px(y as f32 / s));
+                        // Dragging through logical coordinates at 150% DPI can
+                        // introduce a few f32 ULPs. The exported raster must
+                        // still match the preview byte for byte below.
+                        let check_point = |actual: [f32; 2], expected: [f32; 2]| {
+                            for (a, b) in actual.into_iter().zip(expected) {
+                                assert!((a - b).abs() < 0.001, "{actual:?} vs {expected:?}");
+                            }
+                        };
                         let click = |ov: &mut OverlayWindow,
                                      w: &mut Window,
                                      cx: &mut Context<OverlayWindow>,
@@ -520,14 +528,14 @@ fn editor_interactions() {
                             assert_eq!(ov.selected_rect(s).unwrap().x, 122);
                             key(ov, w, cx, "a");
                             click(ov, w, cx, [220, 160], [275, 196]);
-                            assert_eq!(ov.strokes[0].item.points[0], [98., 80.]);
+                            check_point(ov.strokes[0].item.points[0], [98., 80.]);
                             click(ov, w, cx, [122, 80], [110, 62]);
-                            assert_eq!(ov.strokes[0].item.points[0], [110., 98.]);
+                            check_point(ov.strokes[0].item.points[0], [110., 98.]);
                             click(ov, w, cx, [0, 1], [0, 1]);
                             assert_eq!(ov.strokes.len(), 1);
                             key(ov, w, cx, "v");
                             click(ov, w, cx, [275, 196], [277, 204]);
-                            assert_eq!(ov.strokes[0].item.points[1], [167., 142.]);
+                            check_point(ov.strokes[0].item.points[1], [167., 142.]);
                             key(ov, w, cx, "ctrl-d");
                             assert_eq!(ov.strokes.len(), 2);
                             key(ov, w, cx, "ctrl-z");
@@ -536,9 +544,9 @@ fn editor_interactions() {
                             assert_eq!(ov.strokes.len(), 2);
                             click(ov, w, cx, [110, 62], [98, 52]);
                             key(ov, w, cx, "ctrl-z");
-                            assert_eq!(ov.strokes[0].item.points[0], [122., 108.]);
+                            check_point(ov.strokes[0].item.points[0], [122., 108.]);
                             key(ov, w, cx, "ctrl-y");
-                            assert_eq!(ov.strokes[1].item.points[0], [132., 118.]);
+                            check_point(ov.strokes[1].item.points[0], [132., 118.]);
                             key(ov, w, cx, "n");
                             click(ov, w, cx, [203, 123], [203, 123]);
                             assert_eq!(ov.strokes.last().unwrap().item.label, "1");

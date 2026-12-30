@@ -8,6 +8,50 @@ use gpui_kit::component::{
     v_flex,
 };
 
+// Keep the lens near the pointer, but leave the snapped control and its
+// outline visible when there is a short move into free space on this display.
+fn lens_position(view: SelRect, [x, y]: [f32; 2], hit: Option<SelRect>) -> [f32; 2] {
+    const W: f32 = 142.;
+    const H: f32 = 174.;
+    let anchor = |v: f32, lo: f32, hi: f32, extent: f32| {
+        let pos = if v + extent + 24. > hi {
+            v - extent - 18.
+        } else {
+            v + 18.
+        };
+        pos.clamp(lo + 4., (hi - extent - 4.).max(lo + 4.))
+    };
+    let left = anchor(x, view.x0, view.x1, W);
+    let top = anchor(y, view.y0, view.y1, H);
+    let mut pos = [left, top];
+    if let Some(r) = hit.filter(|r| r.contains(x, y))
+        && left < r.x1 + 14.
+        && left + W > r.x0 - 14.
+        && top < r.y1 + 14.
+        && top + H > r.y0 - 14.
+    {
+        let mut best = 96.;
+        for [u, v] in [
+            [r.x1 + 14., top],
+            [r.x0 - W - 14., top],
+            [left, r.y1 + 14.],
+            [left, r.y0 - H - 14.],
+        ] {
+            let distance = (left - u).abs() + (top - v).abs();
+            if distance < best
+                && u >= view.x0 + 4.
+                && u + W <= view.x1 - 4.
+                && v >= view.y0 + 4.
+                && v + H <= view.y1 - 4.
+            {
+                best = distance;
+                pos = [u, v];
+            }
+        }
+    }
+    pos
+}
+
 impl OverlayWindow {
     fn viewport(&self, at: [i32; 2], s: f32) -> SelRect {
         let screen = self.edit.desktop;
@@ -150,15 +194,12 @@ impl OverlayWindow {
     fn magnifier(&self, at: [i32; 2], s: f32, cx: &Context<Self>) -> impl IntoElement {
         let view = self.viewport(at, s);
         let [x, y] = at;
-        let anchor = |n: i32, lo: f32, hi: f32, extent: f32| {
-            let v = n as f32 / s;
-            let pos = if v + extent + 24. > hi {
-                v - extent - 18.
-            } else {
-                v + 18.
-            };
-            pos.clamp(lo + 4., (hi - extent - 4.).max(lo + 4.))
+        let hit = if self.origin.is_none() && self.selection.is_none() {
+            self.picker.current().map(|r| r.rect(s))
+        } else {
+            None
         };
+        let [left, top] = lens_position(view, [x as f32 / s, y as f32 / s], hit);
         let color = self.pixel(x, y, s).unwrap_or_default();
         let [a, b] = self.edit.desktop.global(at);
         let mut pixels = [0u32; 121];
@@ -169,8 +210,8 @@ impl OverlayWindow {
         }
         v_flex()
             .absolute()
-            .left(px(anchor(x, view.x0, view.x1, 142.)))
-            .top(px(anchor(y, view.y0, view.y1, 174.)))
+            .left(px(left))
+            .top(px(top))
             .w(px(142.))
             .bg(rgba(0x121924f5))
             .rounded_lg()
@@ -438,5 +479,26 @@ fn dimensions_reject_out_of_frame_values() {
     assert_eq!(dimensions("1920×1080", (1920, 1080)), Some([1920, 1080]));
     for bad in ["2×", "×2", "1921×1080", "4×0", "0×99999999999"] {
         assert!(dimensions(bad, (1920, 1080)).is_none())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SelRect, lens_position};
+    #[test]
+    fn lens_avoids_hovered_buttons_and_stays_on_the_pointer_display() {
+        let viewport = SelRect::from_two((0., 0.), (1024., 768.));
+        let button = SelRect::from_two((63., 256.), (263., 346.));
+        let [x, y] = lens_position(viewport, [213., 301.], Some(button));
+        assert!(x >= button.x1 + 14. || y >= button.y1 + 14.);
+        let left = SelRect::from_two((-1024., 0.), (0., 768.));
+        let button = SelRect::from_two((-206., 666.), (-6., 756.));
+        let [x, y] = lens_position(left, [-153., 715.], Some(button));
+        assert!(x >= -1020. && x + 142. <= -4. && y >= 4. && y + 174. <= 764.);
+        assert!(x + 142. <= button.x0 - 14. || y + 174. <= button.y0 - 14.);
+        assert_eq!(
+            lens_position(viewport, [440., 360.], Some(viewport)),
+            [458., 378.]
+        );
     }
 }
