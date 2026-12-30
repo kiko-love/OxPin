@@ -34,7 +34,7 @@ impl SettingsWindow {
         .keywords(keywords.iter().copied())
     }
 
-    pub(super) fn pages(cx: &Context<Self>) -> [SettingPage; 5] {
+    pub(super) fn pages(cx: &Context<Self>) -> [SettingPage; 6] {
         let quick = Self::item(
             cx,
             &["快速截图", "快捷键", "开始截图"],
@@ -339,6 +339,110 @@ impl SettingsWindow {
                 .keywords(["OxPin", "版本", "关于"]),
             ),
         );
-        [system, capture, save, appearance, about]
+        let pin = SettingPage::new("贴图与操作")
+            .icon(Glyph::Pin)
+            .group(
+                SettingGroup::new()
+                    .title("桌面贴图")
+                    .item(Self::item(
+                        cx,
+                        &["贴图", "F3", "剪贴板"],
+                        |this, cx| {
+                            let tx = this.events.clone();
+                            let button = Button::new("clipboard-pin")
+                                .icon(Icon::new(Glyph::Pin))
+                                .label("贴到桌面")
+                                .on_click(move |_, _, _| {
+                                    let _ = tx.try_send(UiEvent::PinClipboard);
+                                });
+                            row(
+                                "剪贴板贴图",
+                                if this.deps.pin_hotkey {
+                                    "图片、文字或 #RRGGBB 颜色"
+                                } else {
+                                    "F3 已占用，可使用右侧按钮或托盘菜单"
+                                },
+                                h_flex()
+                                    .gap_2()
+                                    .children(this.deps.pin_hotkey.then(|| Kbd::label("F3")))
+                                    .child(button),
+                                cx,
+                            )
+                        },
+                    ))
+                    .item(Self::item(
+                        cx,
+                        &["隐藏", "显示", "贴图"],
+                        |this, cx| {
+                            let tx = this.events.clone();
+                            row(
+                                "隐藏或显示全部贴图",
+                                if this.deps.hide_hotkey {
+                                    "快捷键 Ctrl + Shift + F3"
+                                } else {
+                                    "快捷键不可用，可从托盘操作"
+                                },
+                                Button::new("pin-toggle").label("切换显示").on_click(
+                                    move |_, _, _| {
+                                        let _ =
+                                            tx.try_send(UiEvent::Pins(crate::PinCommand::Toggle));
+                                    },
+                                ),
+                                cx,
+                            )
+                        },
+                    ))
+                    .item(Self::item(cx, &["隐藏", "排除"], |this, cx| {
+                        row(
+                            "截图时隐藏贴图",
+                            "结束截图后恢复之前的显示状态",
+                            Switch::new("hide-pins")
+                                .accessibility_label("截图时隐藏贴图")
+                                .checked(this.cfg().hide_pins_on_capture)
+                                .on_change(cx.listener(|this, on: &bool, w, cx| {
+                                    this.change(w, cx, |c| c.hide_pins_on_capture = *on);
+                                })),
+                            cx,
+                        )
+                    })),
+            )
+            .group(
+                SettingGroup::new()
+                    .title("精确选取")
+                    .item(Self::item(cx, &["放大镜", "取色"], |this, cx| {
+                        row(
+                            "像素放大镜",
+                            "悬停或框选时显示 · C 复制 HEX，I 开启取色",
+                            Switch::new("lens")
+                                .accessibility_label("像素放大镜")
+                                .checked(this.cfg().magnifier)
+                                .on_change(cx.listener(|this, on: &bool, w, cx| {
+                                    this.change(w, cx, |c| c.magnifier = *on);
+                                })),
+                            cx,
+                        )
+                    }))
+                    .item(Self::item(
+                        cx,
+                        &["选区", "快捷键", "标注"],
+                        |_, cx| {
+                            row(
+                                "移动与微调",
+                                "空格拖动 · 方向键微调 · 点击尺寸输入宽高",
+                                Kbd::label("R 恢复选区"),
+                                cx,
+                            )
+                        },
+                    ))
+                    .item(Self::item(cx, &["贴图", "穿透", "操作"], |_, cx| {
+                        row(
+                            "贴图操作",
+                            "滚轮缩放 · Ctrl + 滚轮调透明度 · T 穿透，托盘可解除",
+                            Kbd::label("Space 标注"),
+                            cx,
+                        )
+                    })),
+            );
+        [system, capture, pin, save, appearance, about]
     }
 }

@@ -44,7 +44,13 @@ pub fn build(item: &Annotation, rect: SelRect, scale: f32) -> Painted {
     };
 
     match item.tool {
-        Tool::Rectangle => {
+        Tool::Select | Tool::Eraser | Tool::Text | Tool::Number => {}
+        Tool::Rectangle
+        | Tool::Mosaic
+        | Tool::Redact
+        | Tool::Blur
+        | Tool::Zoom
+        | Tool::Spotlight => {
             if let (Some(&p0), Some(&p1)) = (item.points.first(), item.points.get(1)) {
                 let (min, max) = normalize_rect(p0, p1);
                 let outline = [
@@ -82,7 +88,7 @@ pub fn build(item: &Annotation, rect: SelRect, scale: f32) -> Painted {
                 }
             }
         }
-        Tool::Pen | Tool::Highlighter => {
+        Tool::Pen | Tool::Highlighter | Tool::Line | Tool::Dash | Tool::Ruler => {
             if item.points.len() >= 2
                 && let Some(path) = build_path(&item.points)
             {

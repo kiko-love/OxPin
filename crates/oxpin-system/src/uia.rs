@@ -13,12 +13,14 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_None, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest,
-    TreeScope_Descendants, UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId,
+    TreeScope_Subtree, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
+    UIA_DocumentControlTypeId, UIA_GroupControlTypeId, UIA_IsOffscreenPropertyId,
+    UIA_PaneControlTypeId, UIA_ProcessIdPropertyId, UIA_WindowControlTypeId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CWP_SKIPINVISIBLE, CWP_SKIPTRANSPARENT, ChildWindowFromPointEx, GA_ROOT, GW_HWNDNEXT,
-    GetAncestor, GetClassNameW, GetCursorPos, GetWindow, GetWindowRect, IsIconic, IsWindowVisible,
-    WindowFromPoint,
+    GetAncestor, GetClassNameW, GetCursorPos, GetWindow, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, WindowFromPoint,
 };
 
 /// 一次吸附结果（屏幕物理像素矩形）。
@@ -77,7 +79,8 @@ impl RegionDetector {
         request_rx: Receiver<[i32; 2]>,
         result_tx: std::sync::mpsc::Sender<Option<SnapRect>>,
     ) {
-        Self::spawn_picker(
+        Self::run_picker(
+            false,
             move || request_rx.recv().ok().map(|p| (Instant::now(), p)),
             move |_, _, regions, _| result_tx.send(regions.first().copied()).is_ok(),
         );
@@ -85,6 +88,14 @@ impl RegionDetector {
 
     /// 返回从最内层控件到顶层窗口的候选区域。仅传递几何数据。
     pub fn spawn_picker(
+        next: impl FnMut() -> Option<(Instant, [i32; 2])> + Send + 'static,
+        publish: impl FnMut(Instant, [i32; 2], Vec<SnapRect>, bool) -> bool + Send + 'static,
+    ) {
+        Self::run_picker(true, next, publish);
+    }
+
+    fn run_picker(
+        can_retry: bool,
         mut next: impl FnMut() -> Option<(Instant, [i32; 2])> + Send + 'static,
         mut publish: impl FnMut(Instant, [i32; 2], Vec<SnapRect>, bool) -> bool + Send + 'static,
     ) {
@@ -94,10 +105,36 @@ impl RegionDetector {
                 // 所有 UIA 对象的创建、使用和释放都在本线程完成。
                 let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
                 let automation = com.then(Controls::new).flatten();
+                if let Some(controls) = &automation {
+                    // Pay UIA's initial service connection cost on this MTA
+                    // before a gesture. No properties, children, hit testing or
+                    // other applications are queried during this handshake.
+                    // SAFETY: the interface and temporary root stay on this MTA.
+                    drop(unsafe { controls.automation.GetRootElement() });
+                }
+                let metrics = std::env::var_os("OXPIN_METRICS").is_some();
                 let mut snapshot = Snapshot::default();
                 while let Some((session, at)) = next() {
                     let before = snapshot.key;
-                    let regions = regions_at(automation.as_ref(), &mut snapshot, session, at);
+                    let mut connected = true;
+                    let mut regions =
+                        regions_at(automation.as_ref(), &mut snapshot, session, at, |initial| {
+                            connected = publish(session, at, initial, false);
+                            if metrics {
+                                eprintln!("[oxpin] early-hit={}us", session.elapsed().as_micros());
+                            }
+                        });
+                    if metrics && before != snapshot.key {
+                        eprintln!("[oxpin] window-hit={}us", session.elapsed().as_micros());
+                    }
+                    if !connected {
+                        break;
+                    }
+                    // Chromium may expose just the whole document before its first
+                    // accessibility update. Do not commit that provisional click.
+                    if can_retry && snapshot.wait_for_document(session, &regions) {
+                        regions.clear();
+                    }
                     let retry = before != snapshot.key && snapshot.refresh_at.is_some();
                     if !publish(session, at, regions, retry) {
                         break;
@@ -186,12 +223,25 @@ fn window_at(point: POINT) -> Option<(HWND, SnapRect)> {
     None
 }
 
+// Leaf HWND controls already expose their final physical rectangle. Querying
+// their complete UIA ancestor tree first can delay a cold click substantially.
+fn native_leaf(class: &str) -> bool {
+    let kind = class
+        .strip_prefix("WindowsForms10.")
+        .and_then(|s| s.split('.').next())
+        .unwrap_or(class);
+    ["Button", "Edit", "Static"]
+        .iter()
+        .any(|item| kind.eq_ignore_ascii_case(item))
+}
+
 fn native_children(
     mut hwnd: HWND,
     mut parent: SnapRect,
     point: POINT,
     regions: &mut Vec<SnapRect>,
-) {
+) -> bool {
+    let root = hwnd;
     for _ in 0..SEARCH_MAX_DEPTH {
         let mut local = point;
         let mut rect = RECT::default();
@@ -217,11 +267,19 @@ fn native_children(
         hwnd = child;
         parent = bounds;
     }
+    if hwnd == root {
+        return false;
+    }
+    let mut class = [0u16; 128];
+    // SAFETY: the provided buffer is valid for this synchronous query.
+    let n = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
+    native_leaf(&String::from_utf16_lossy(&class[..n]))
 }
 
 struct Controls {
     automation: IUIAutomation,
     cache: IUIAutomationCacheRequest,
+    point_cache: IUIAutomationCacheRequest,
 }
 
 impl Controls {
@@ -235,24 +293,77 @@ impl Controls {
                 .ok()?;
             cache.AddProperty(UIA_BoundingRectanglePropertyId).ok()?;
             cache.AddProperty(UIA_IsOffscreenPropertyId).ok()?;
-            Some(Self { automation, cache })
+            let point_cache = cache.Clone().ok()?;
+            point_cache.AddProperty(UIA_ProcessIdPropertyId).ok()?;
+            point_cache.AddProperty(UIA_ControlTypePropertyId).ok()?;
+            cache.SetTreeScope(TreeScope_Subtree).ok()?;
+            cache
+                .SetTreeFilter(&automation.ControlViewCondition().ok()?)
+                .ok()?;
+            Some(Self {
+                automation,
+                cache,
+                point_cache,
+            })
+        }
+    }
+
+    // Only the initial pointer is still on the live desktop. After the
+    // overlay appears, stick to the window-scoped snapshot underneath it.
+    fn point_hit(&self, hwnd: HWND, window: SnapRect, point: POINT) -> Option<SnapRect> {
+        // SAFETY: all UIA references stay in the picker's MTA, and only
+        // cached properties are read from the result.
+        unsafe {
+            if GetAncestor(WindowFromPoint(point), GA_ROOT) != hwnd {
+                return None;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let hit = self
+                .automation
+                .ElementFromPointBuildCache(point, &self.point_cache)
+                .ok()?;
+            if pid == 0
+                || hit.CachedProcessId().ok()? as u32 != pid
+                || hit.CachedIsOffscreen().ok()?.as_bool()
+                || [
+                    UIA_WindowControlTypeId,
+                    UIA_PaneControlTypeId,
+                    UIA_GroupControlTypeId,
+                    UIA_DocumentControlTypeId,
+                ]
+                .contains(&hit.CachedControlType().ok()?)
+            {
+                return None;
+            }
+            let rect = SnapRect::from_win32(hit.CachedBoundingRectangle().ok()?)?;
+            fast_target(rect, window, point)
         }
     }
 
     /// 只向提供程序请求一次几何快照。不依赖父节点有边界，也不保留跨进程控件引用。
     fn rectangles(&self, hwnd: HWND, outer: SnapRect) -> windows::core::Result<Vec<SnapRect>> {
         unsafe {
-            let root = self.automation.ElementFromHandle(hwnd)?;
-            let all = root.FindAllBuildCache(
-                TreeScope_Descendants,
-                &self.automation.ControlViewCondition()?,
-                &self.cache,
-            )?;
+            let root = self
+                .automation
+                .ElementFromHandleBuildCache(hwnd, &self.cache)?;
+            let mut pending = vec![root];
             let mut rects = Vec::new();
-            for i in 0..all.Length()?.min(MAX_RECTS) {
-                let Ok(child) = all.GetElement(i) else {
-                    continue;
-                };
+            let mut remaining = MAX_RECTS;
+            // Iterate locally cached children even when a parent has no bounds.
+            // Never query individual providers while walking the snapshot.
+            while let Some(child) = pending.pop() {
+                if remaining > 0
+                    && let Ok(children) = child.GetCachedChildren()
+                {
+                    let take = children.Length()?.min(remaining);
+                    remaining -= take;
+                    for i in (0..take).rev() {
+                        if let Ok(next) = children.GetElement(i) {
+                            pending.push(next);
+                        }
+                    }
+                }
                 if child.CachedIsOffscreen().is_ok_and(|v| v.as_bool()) {
                     continue;
                 }
@@ -277,16 +388,28 @@ struct Snapshot {
     key: Option<(Instant, HWND, SnapRect)>,
     rects: Vec<SnapRect>,
     refresh_at: Option<Instant>,
+    chromium: bool,
 }
 
-fn lazy_provider(hwnd: HWND) -> bool {
+fn window_class(hwnd: HWND) -> String {
     let mut class = [0u16; 128];
     let len = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
-    let name = String::from_utf16_lossy(&class[..len]);
-    name.starts_with("Chrome_WidgetWin") || name.starts_with("Qt") || name.starts_with("WeChat")
+    String::from_utf16_lossy(&class[..len])
 }
 
 impl Snapshot {
+    fn wait_for_document(&self, session: Instant, regions: &[SnapRect]) -> bool {
+        let Some((start, _, window)) = self.key else {
+            return false;
+        };
+        self.chromium
+            && self.refresh_at.is_some()
+            && start == session
+            && regions.last() == Some(&window)
+            && regions
+                .first()
+                .is_some_and(|r| r.area() > window.area() / 2)
+    }
     fn load(
         &mut self,
         session: Instant,
@@ -298,8 +421,11 @@ impl Snapshot {
         if self.key != Some(key) {
             self.rects = query();
             self.key = Some(key);
+            let class = window_class(hwnd);
+            self.chromium = class.starts_with("Chrome_WidgetWin");
             self.refresh_at =
-                lazy_provider(hwnd).then(|| Instant::now() + std::time::Duration::from_millis(150));
+                (self.chromium || class.starts_with("Qt") || class.starts_with("WeChat"))
+                    .then(|| Instant::now() + std::time::Duration::from_millis(150));
         } else if self
             .refresh_at
             .is_some_and(|deadline| Instant::now() >= deadline)
@@ -402,17 +528,27 @@ fn ordered(mut regions: Vec<SnapRect>) -> Vec<SnapRect> {
     regions
 }
 
+fn fast_target(rect: SnapRect, window: SnapRect, point: POINT) -> Option<SnapRect> {
+    let rect = rect.intersect(window)?;
+    (rect.contains(point.x, point.y)
+        && rect.w >= 2
+        && rect.h >= 2
+        && rect.area() <= window.area() / 3)
+        .then_some(rect)
+}
+
 fn regions_at(
     controls: Option<&Controls>,
     snapshot: &mut Snapshot,
     session: Instant,
     at: [i32; 2],
+    publish: impl FnOnce(Vec<SnapRect>),
 ) -> Vec<SnapRect> {
     let point = POINT { x: at[0], y: at[1] };
     let Some((hwnd, window)) = window_at(point) else {
         return vec![];
     };
-    hit_window(controls, snapshot, session, hwnd, window, at)
+    hit_window(controls, snapshot, session, hwnd, window, at, publish)
 }
 
 fn hit_window(
@@ -422,10 +558,25 @@ fn hit_window(
     hwnd: HWND,
     window: SnapRect,
     at: [i32; 2],
+    publish: impl FnOnce(Vec<SnapRect>),
 ) -> Vec<SnapRect> {
     let point = POINT { x: at[0], y: at[1] };
     let mut regions = vec![window];
-    native_children(hwnd, window, point, &mut regions);
+    if native_children(hwnd, window, point, &mut regions) {
+        return ordered(regions);
+    }
+    // Resolve a specific control before enumerating its siblings. Complete
+    // the same snapshot afterwards for mouse movement and parent cycling.
+    if snapshot.key != Some((session, hwnd, window))
+        && let Some(hit) = controls.and_then(|c| c.point_hit(hwnd, window, point))
+    {
+        let mut initial = regions.clone();
+        initial.push(hit);
+        let initial = ordered(initial);
+        if initial.first() == Some(&hit) {
+            publish(initial);
+        }
+    }
     snapshot.load(session, hwnd, window, || {
         controls
             .and_then(|c| c.rectangles(hwnd, window).ok())
@@ -449,6 +600,40 @@ mod tests {
         SnapRect { x, y, w, h }
     }
 
+    #[test]
+    fn point_preview_requires_a_specific_control_at_the_pointer() {
+        let window = rect(-500, 20, 600, 400);
+        let point = POINT { x: -490, y: 30 };
+        let target = |r| fast_target(r, window, point);
+        assert_eq!(target(rect(-520, 10, 70, 90)), Some(rect(-500, 20, 50, 80)));
+        assert_eq!(target(window), None);
+        assert_eq!(target(rect(-490, 31, 80, 60)), None);
+        assert_eq!(target(rect(-490, 28, 1, 12)), None);
+        assert_eq!(target(rect(0, 0, 2, 2)), None);
+    }
+
+    #[test]
+    fn only_explicit_leaf_control_classes_skip_a_cold_tree_walk() {
+        for name in [
+            "WindowsForms10.BUTTON.app.0.123",
+            "Edit",
+            "STATIC",
+            "Button",
+        ] {
+            assert!(native_leaf(name));
+        }
+        for name in [
+            "WindowsForms10.Window.8.app",
+            "Chrome_RenderWidgetHostHWND",
+            "Qt6QWindowIcon",
+            "SHELLDLL_DefView",
+            "SysListView32",
+            "ButtonContainer",
+            "",
+        ] {
+            assert!(!native_leaf(name));
+        }
+    }
     #[test]
     fn uia_cache_request_is_valid_without_accessing_the_desktop() {
         std::thread::spawn(|| {
@@ -485,6 +670,25 @@ mod tests {
     }
 
     #[test]
+    fn cold_browser_container_waits_for_controls_but_never_blocks_after_refresh() {
+        let start = Instant::now();
+        let outer = rect(0, 0, 1000, 700);
+        let page = rect(4, 70, 992, 630);
+        let mut snapshot = Snapshot {
+            key: Some((start, HWND::default(), outer)),
+            refresh_at: Some(start),
+            chromium: true,
+            ..Default::default()
+        };
+        assert!(snapshot.wait_for_document(start, &[page, outer]));
+        assert!(!snapshot.wait_for_document(start, &[rect(45, 123, 150, 42), page, outer]));
+        assert!(!snapshot.wait_for_document(start + std::time::Duration::from_secs(1), &[outer]));
+        assert!(!snapshot.wait_for_document(start, &[rect(0, 0, 900, 640)]));
+        snapshot.refresh_at = None;
+        assert!(!snapshot.wait_for_document(start, &[page, outer]));
+    }
+
+    #[test]
     fn delayed_elements_refresh_once_without_discarding_previous_geometry_on_error() {
         let t = Instant::now();
         let hwnd = HWND::default();
@@ -518,4 +722,41 @@ mod tests {
         );
         assert_eq!(snap.rects, [outer]);
     }
+}
+
+#[test]
+#[ignore = "只查询合成的几何边界，不访问真实窗口"]
+fn synthetic_hit_timings() {
+    let snapshot = Snapshot {
+        rects: (0..4096)
+            .map(|n| SnapRect {
+                x: n % 64 * 24 - 768,
+                y: n / 64 * 16 - 512,
+                w: 24,
+                h: 16,
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let mut samples = Vec::with_capacity(10_000);
+    for i in 0..10_000 {
+        let pt = [(i * 131) % 1536 - 768, (i * 317) % 1024 - 512];
+        let start = Instant::now();
+        let mut hits = vec![SnapRect {
+            x: -768,
+            y: -512,
+            w: 1536,
+            h: 1024,
+        }];
+        snapshot.hits(pt, &mut hits);
+        let result = ordered(hits);
+        samples.push(start.elapsed().as_nanos());
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0].w, 24);
+    }
+    samples.sort_unstable();
+    eprintln!(
+        "synthetic hit 4096 rectangles n=10000 median={}ns p95={}ns max={}ns",
+        samples[4999], samples[9499], samples[9999]
+    );
 }

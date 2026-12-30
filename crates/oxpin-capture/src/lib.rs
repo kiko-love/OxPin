@@ -1,6 +1,9 @@
-//! 主屏捕获及像素裁剪。GDI 提供 BGRA 预览和 RGBA 导出。
+//! 桌面捕获及像素裁剪。GDI 提供 BGRA 预览和 RGBA 导出。
 
+mod desktop;
 mod gdi;
+pub use desktop::Screen;
+pub use gdi::capture_desktop;
 
 use thiserror::Error;
 
@@ -43,11 +46,7 @@ impl CaptureFrame {
         w: u32,
         h: u32,
     ) -> Option<Self> {
-        let mut crop = Self::crop_bytes(bytes, size, x, y, w, h)?;
-        for pixel in crop.rgba.as_chunks_mut::<4>().0 {
-            pixel.swap(0, 2);
-        }
-        Some(crop)
+        Self::copy_region(bytes, size, x, y, w, h, true)
     }
 
     fn crop_bytes(
@@ -57,6 +56,17 @@ impl CaptureFrame {
         y: i32,
         w: u32,
         h: u32,
+    ) -> Option<Self> {
+        Self::copy_region(bytes, (width, height), x, y, w, h, false)
+    }
+    fn copy_region(
+        bytes: &[u8],
+        (width, height): (u32, u32),
+        x: i32,
+        y: i32,
+        w: u32,
+        h: u32,
+        bgra: bool,
     ) -> Option<Self> {
         if w == 0 || h == 0 || x < 0 || y < 0 {
             return None;
@@ -75,7 +85,17 @@ impl CaptureFrame {
         let stride = width as usize * 4;
         for row in y..y + h {
             let start = row as usize * stride + x as usize * 4;
-            rgba.extend_from_slice(&bytes[start..start + w as usize * 4]);
+            let line = &bytes[start..start + w as usize * 4];
+            if bgra {
+                rgba.extend(
+                    line.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .flat_map(|&[b, g, r, a]| [r, g, b, a]),
+                );
+            } else {
+                rgba.extend_from_slice(line);
+            }
         }
         Some(CaptureFrame {
             width: w,
@@ -205,5 +225,40 @@ mod tests {
         let frame = best_backend().capture_primary_monitor().unwrap();
         assert!(frame.width > 0 && frame.height > 0);
         assert_eq!(frame.rgba.len(), (frame.width * frame.height * 4) as usize);
+    }
+}
+
+// No desktop or clipboard access. Timed section includes allocation, BGRA conversion and drop.
+#[test]
+#[ignore = "使用 release 执行内存裁剪基准"]
+fn synthetic_crop_timings() {
+    use std::{hint::black_box, time::Instant};
+    let frame = [47u8, 71, 203, 255].repeat(3840 * 2160);
+    for (w, h) in [(640, 360), (1920, 1080), (3840, 2160)] {
+        let mut samples = Vec::new();
+        for n in 0..65 {
+            let t = Instant::now();
+            let crop = CaptureFrame::crop_bgra(
+                black_box(&frame),
+                (3840, 2160),
+                3840 - w,
+                2160 - h,
+                w as u32,
+                h as u32,
+            )
+            .unwrap();
+            assert_eq!(crop.rgba[..4], [203, 71, 47, 255]);
+            drop(black_box(crop));
+            if n >= 5 {
+                samples.push(t.elapsed().as_micros());
+            }
+        }
+        samples.sort_unstable();
+        eprintln!(
+            "crop={w}x{h} n=60 median={}us p95={}us max={}us",
+            (samples[29] + samples[30]) / 2,
+            samples[56],
+            samples[59]
+        );
     }
 }

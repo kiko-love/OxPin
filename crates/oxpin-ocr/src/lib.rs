@@ -1,4 +1,5 @@
 //! 离线文字识别。只接受用户选区，不读取桌面，不上传图片。
+mod mobile;
 use image::{GrayImage, imageops};
 use windows::{
     Globalization::Language,
@@ -45,10 +46,46 @@ fn normalize(text: &str) -> String {
         result.push(ch);
         prev = Some(ch);
     }
-    result
+    normalize_shortcuts(result)
 }
 
-fn prepare(rgba: &[u8], width: u32, height: u32, max: u32) -> Result<GrayImage, String> {
+// Correct common I/l/1 confusions only in recognizable shortcut chords.
+// Never rewrite amounts, identifiers or arbitrary English words.
+fn normalize_shortcuts(text: String) -> String {
+    if !text.contains('+') {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut tail = text.as_str();
+    while let Some((left, right)) = tail.split_once('+') {
+        let trimmed = left.trim_end_matches(' ');
+        let start = trimmed
+            .trim_end_matches(|ch: char| ch.is_ascii_alphanumeric() || ch == '_')
+            .len();
+        let modifier = match &trimmed[start..] {
+            "CtrI" | "Ctr1" | "Ctrl" => "Ctrl",
+            "AIt" | "A1t" | "Alt" => "Alt",
+            "ShIft" | "Shift" => "Shift",
+            "Win" => "Win",
+            _ => "",
+        };
+        let key = right.trim_start_matches(' ');
+        if !modifier.is_empty() && key.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+            out.push_str(&trimmed[..start]);
+            out.push_str(modifier);
+            out.push('+');
+            tail = key;
+        } else {
+            out.push_str(left);
+            out.push('+');
+            tail = right;
+        }
+    }
+    out.push_str(tail);
+    out
+}
+
+fn grayscale(rgba: &[u8], width: u32, height: u32) -> Result<GrayImage, String> {
     if width == 0
         || height == 0
         || (width as usize)
@@ -72,22 +109,36 @@ fn prepare(rgba: &[u8], width: u32, height: u32, max: u32) -> Result<GrayImage, 
             *v = 255 - *v;
         }
     }
-    let src = GrayImage::from_raw(width, height, bytes).ok_or("选区尺寸无效")?;
-    let factor = (max as f32 / width.max(height) as f32).min(if height < 700 && width <= 1800 {
-        2.
+    GrayImage::from_raw(width, height, bytes).ok_or_else(|| "选区尺寸无效".into())
+}
+
+fn prepare(src: GrayImage, max: u32) -> GrayImage {
+    let (width, height) = src.dimensions();
+    // Crops of a small label often have glyphs below the engine's reliable
+    // size. Keep the more expensive cubic filter bounded to small strips.
+    let small = height <= 52 && width <= 1200;
+    let preferred = if small {
+        3.
+    } else if height < 700 && width <= 1800 {
+        1.75
     } else {
         1.
-    });
+    };
+    let factor = (max as f32 / width.max(height) as f32).min(preferred);
     if factor == 1. {
-        return Ok(src);
+        return src;
     }
     let size = |v: u32| ((v as f32 * factor).round() as u32).clamp(1, max);
-    Ok(imageops::resize(
+    imageops::resize(
         &src,
         size(width),
         size(height),
-        imageops::FilterType::Triangle,
-    ))
+        if small {
+            imageops::FilterType::CatmullRom
+        } else {
+            imageops::FilterType::Triangle
+        },
+    )
 }
 
 fn read_lines(engine: &OcrEngine, image: &GrayImage) -> windows::core::Result<String> {
@@ -111,16 +162,29 @@ fn read_lines(engine: &OcrEngine, image: &GrayImage) -> windows::core::Result<St
     Ok(output.join("\n"))
 }
 
+/// 快捷识字开始时在后台调用，与框选并行。未安装模型时不做下载。
+pub fn preload() {
+    mobile::preload();
+}
+
 /// 在后台工作线程同步调用。任何失败都保留原选区和剪贴板。
 pub fn recognize(rgba: &[u8], width: u32, height: u32) -> Result<String, String> {
     // SAFETY: WinRT 初始化与清理都在本工作线程完成。
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
         .map_err(|e| format!("初始化 Windows OCR 失败 · {e}"))?;
     let _guard = Apartment;
+    let gray = grayscale(rgba, width, height)?;
+    if let Some(text) = mobile::recognize(&gray) {
+        return Ok(text);
+    }
+    windows_text(gray)
+}
+
+fn windows_text(gray: GrayImage) -> Result<String, String> {
     let engine =
         engine().map_err(|_| "未找到 OCR 语言包，请在 Windows 语言设置中安装文字识别。")?;
     let max = OcrEngine::MaxImageDimension().map_err(|e| e.to_string())?;
-    let image = prepare(rgba, width, height, max)?;
+    let image = prepare(gray, max);
     let text = read_lines(&engine, &image).map_err(|e| format!("识别失败 · {e}"))?;
     if text.is_empty() {
         return Err("没有识别到文字，请重新选择清晰的文字区域。".into());
@@ -142,10 +206,29 @@ mod tests {
     }
 
     #[test]
+    fn repair_only_shortcut_modifiers() {
+        assert_eq!(normalize("复制 Ctr1 + ShIft + C"), "复制 Ctrl+Shift+C");
+        assert_eq!(normalize("CtrI +AIt+ O"), "Ctrl+Alt+O");
+        for s in [
+            "ID: Ctr1",
+            "aCtr1+B",
+            "2 + 4",
+            "A1t",
+            "1.75 + 0.15",
+            "A + B",
+        ] {
+            assert_eq!(normalize(s), s);
+        }
+    }
+
+    #[test]
     fn checks_dimensions_and_handles_inverted_images() {
-        assert!(prepare(&[], 0, 0, 128).is_err());
-        assert!(prepare(&[0; 4], 10, 10, 128).is_err());
-        let gray = prepare(&[0, 0, 0, 255].repeat(60 * 12), 60, 12, 100).unwrap();
+        assert!(grayscale(&[], 0, 0).is_err());
+        assert!(grayscale(&[0; 4], 10, 10).is_err());
+        let gray = prepare(
+            grayscale(&[0, 0, 0, 255].repeat(60 * 12), 60, 12).unwrap(),
+            100,
+        );
         assert_eq!(gray.dimensions(), (100, 20));
         assert!(gray.as_raw().iter().all(|&p| p == 255));
     }
@@ -175,4 +258,45 @@ mod tests {
             assert!(matches >= 3, "设置页匹配过少");
         }
     }
+
+    #[test]
+    #[ignore = "仅使用离屏设置页的小区域，需中文 OCR 语言包"]
+    fn synthetic_ocr_timings() {
+        let path = std::path::PathBuf::from(std::env::var_os("OXPIN_PREVIEW_DIR").unwrap());
+        let img = image::open(path.join("settings.png")).unwrap().to_rgba8();
+        let scale = img.width() as f32 / 906.;
+        let px = |v: f32| (v * scale).round() as u32;
+        let crop =
+            image::imageops::crop_imm(&img, px(218.), px(122.), px(674.), px(84.)).to_image();
+        let mut samples = Vec::new();
+        let mut hits = 0;
+        for i in 0..23 {
+            let start = std::time::Instant::now();
+            let result = recognize(&crop, crop.width(), crop.height()).unwrap();
+            let elapsed = start.elapsed().as_micros();
+            if i == 0 {
+                eprintln!("OCR first={}us", elapsed);
+            }
+            if i >= 3 {
+                samples.push(elapsed);
+                if result.contains("截图") || result.contains("截取") || result.contains("标注")
+                {
+                    hits += 1
+                }
+            }
+        }
+        samples.sort_unstable();
+        eprintln!(
+            "OCR {}x{} n=20 median={}us p95={}us max={}us hits={hits}/20",
+            crop.width(),
+            crop.height(),
+            (samples[9] + samples[10]) / 2,
+            samples[18],
+            samples[19]
+        );
+        assert!(hits >= 18)
+    }
 }
+
+#[cfg(test)]
+mod quality;

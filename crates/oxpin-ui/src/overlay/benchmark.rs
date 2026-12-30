@@ -33,6 +33,7 @@ fn continuous_annotation_frames() {
                         Arc::new(|_| {}),
                         tx,
                         CaptureTiming {
+                            desktop: Default::default(),
                             start: Instant::now(),
                             capture: Default::default(),
                             cursor: None,
@@ -47,6 +48,7 @@ fn continuous_annotation_frames() {
                     let owner = cx.weak_entity();
                     ov.tools = Some(cx.new(|cx| Tools::new(owner, window, cx)));
                     ov.active = Some(Annotation {
+                        label: String::new(),
                         id: 1,
                         tool: Tool::Pen,
                         style: Style {
@@ -137,6 +139,7 @@ fn capture_to_hidden_frame() {
                                     Arc::new(|_| {}),
                                     tx,
                                     CaptureTiming {
+                                        desktop: Default::default(),
                                         start,
                                         capture,
                                         cursor: None,
@@ -171,6 +174,119 @@ fn capture_to_hidden_frame() {
                     (times[14] + times[15]) / 2,
                     times[28]
                 );
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+}
+
+/// The timer starts at a prepared hidden GPUI surface. A synthetic BGRA allocation
+/// substitutes for GDI, so this is not a global-hotkey latency measurement.
+#[test]
+#[ignore = "隐藏 GPU 首帧与逐像素放大镜基准，不读取桌面"]
+fn synthetic_first_frame() {
+    gpui_kit::application()
+        .with_quit_mode(QuitMode::Explicit)
+        .with_assets(gpui_kit::assets::AllAssets)
+        .run(|cx: &mut App| {
+            gpui_kit::init(cx);
+            cx.spawn(async move |cx| {
+                let mut times = Vec::with_capacity(30);
+                let mut lens = Vec::new();
+                for i in 0..33 {
+                    let request = cx.update(|cx| {
+                        let options = WindowOptions {
+                            show: false,
+                            focus: false,
+                            ..crate::SettingsWindow::options(cx)
+                        };
+                        gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| crate::Surface(None)))
+                    });
+                    let (handle, host) = request.await.unwrap();
+                    let (width, height) = handle
+                        .update(cx, |_, w, _| {
+                            let size = w.viewport_size();
+                            let s = w.scale_factor();
+                            (
+                                (f32::from(size.width) * s).round() as u32,
+                                (f32::from(size.height) * s).round() as u32,
+                            )
+                        })
+                        .unwrap();
+                    let t = Instant::now();
+                    let (frame, dt) = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let frame = BgraFrame {
+                                width,
+                                height,
+                                pixels: [48, 32, 22, 255].repeat((width * height) as usize),
+                            };
+                            (frame, t.elapsed())
+                        })
+                        .await;
+                    let view = handle
+                        .update(cx, |_, w, cx| {
+                            let (tx, _) = async_channel::bounded(1);
+                            let view = cx.new(|cx| {
+                                OverlayWindow::new(
+                                    frame,
+                                    Arc::new(|_| {}),
+                                    tx,
+                                    CaptureTiming {
+                                        desktop: Default::default(),
+                                        start: t,
+                                        capture: dt,
+                                        cursor: None,
+                                    },
+                                    w,
+                                    cx,
+                                )
+                            });
+                            host.update(cx, |host, cx| {
+                                host.0 = Some(view.clone());
+                                cx.notify()
+                            });
+                            w.refresh();
+                            w.draw(cx).clear(cx);
+                            assert_eq!(w.render_to_image().unwrap().dimensions(), (width, height));
+                            view
+                        })
+                        .unwrap();
+                    let elapsed = t.elapsed().as_micros();
+                    if i == 0 {
+                        eprintln!("synthetic surface={width}x{height} cold={elapsed}us")
+                    }
+                    if i >= 3 {
+                        times.push(elapsed);
+                    }
+                    let t = Instant::now();
+                    handle
+                        .update(cx, |_, w, cx| {
+                            view.update(cx, |ov, cx| {
+                                ov.edit.cursor = Some([160 + i, 180]);
+                                cx.notify()
+                            });
+                            w.refresh();
+                            w.draw(cx).clear(cx);
+                            std::hint::black_box(w.render_to_image().unwrap());
+                        })
+                        .unwrap();
+                    if i >= 3 {
+                        lens.push(t.elapsed().as_micros());
+                    }
+                    handle.update(cx, |_, w, _| w.remove_window()).unwrap();
+                }
+                for (name, mut values) in [("synthetic-first", times), ("lens", lens)] {
+                    values.sort_unstable();
+                    eprintln!(
+                        "{} n=30 median={}us p95={}us max={}us",
+                        name,
+                        (values[14] + values[15]) / 2,
+                        values[28],
+                        values[29]
+                    )
+                }
                 cx.update(|cx| cx.quit());
             })
             .detach();

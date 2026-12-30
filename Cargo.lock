@@ -5224,7 +5224,7 @@ dependencies = [
 
 [[package]]
 name = "oxpin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5243,14 +5243,15 @@ dependencies = [
 
 [[package]]
 name = "oxpin-annotate"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tiny-skia",
+ "windows 0.62.2",
 ]
 
 [[package]]
 name = "oxpin-capture"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror 2.0.21",
  "windows 0.62.2",
@@ -5258,7 +5259,7 @@ dependencies = [
 
 [[package]]
 name = "oxpin-config"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs 7.0.0",
  "jiff 1.1.1",
@@ -5268,15 +5269,16 @@ dependencies = [
 
 [[package]]
 name = "oxpin-ocr"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
+ "sha2",
  "windows 0.62.2",
 ]
 
 [[package]]
 name = "oxpin-storage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jiff 1.1.1",
  "rusqlite",
@@ -5285,7 +5287,7 @@ dependencies = [
 
 [[package]]
 name = "oxpin-system"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "global-hotkey",
  "muda",
@@ -5297,7 +5299,7 @@ dependencies = [
 
 [[package]]
 name = "oxpin-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-channel",
  "gpui-kit",

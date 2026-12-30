@@ -32,6 +32,8 @@ pub struct Config {
     pub save_filename_template: String,
     /// 保存后自动复制到剪贴板。
     pub auto_copy_clipboard: bool,
+    pub hide_pins_on_capture: bool,
+    pub magnifier: bool,
 }
 
 impl Default for Config {
@@ -45,6 +47,8 @@ impl Default for Config {
             save_dir: None,
             save_filename_template: "OxPin_$yyyy-MM-dd_HH-mm-ss$".into(),
             auto_copy_clipboard: true,
+            hide_pins_on_capture: true,
+            magnifier: true,
         }
     }
 }
@@ -139,4 +143,12 @@ mod tests {
         let result: Result<Config, _> = serde_json::from_str(bogus);
         assert!(result.is_err());
     }
+}
+
+#[test]
+fn existing_configs_get_v02_defaults() {
+    let cfg: Config =
+        serde_json::from_str(r#"{"hotkeyCapture":"Alt+F8","autoCopyClipboard":false}"#).unwrap();
+    assert_eq!(cfg.hotkey_capture, "Alt+F8");
+    assert!(cfg.hide_pins_on_capture && cfg.magnifier && !cfg.auto_copy_clipboard)
 }
