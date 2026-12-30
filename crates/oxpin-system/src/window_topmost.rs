@@ -3,8 +3,9 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_STYLE, GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_POPUP,
+    GetWindowThreadProcessId, HWND_TOPMOST, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_POPUP,
 };
 use windows::core::BOOL;
 
@@ -27,13 +28,23 @@ pub fn place_overlay(handle: isize, frame: Option<(u32, u32)>) -> bool {
                 // 样式为 0 的顶层窗口仍有隐形边框，会缩放冻结图并偏移裁剪坐标。
                 SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP.0 as isize);
                 (
-                    GetSystemMetrics(SM_CXSCREEN),
-                    GetSystemMetrics(SM_CYSCREEN),
+                    GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                    GetSystemMetrics(SM_CYVIRTUALSCREEN),
                     SWP_FRAMECHANGED | SWP_NOACTIVATE,
                 )
             }
         };
-        if SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, width, height, flags).is_err() {
+        if SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            width,
+            height,
+            flags,
+        )
+        .is_err()
+        {
             return false;
         }
         if frame.is_some() {

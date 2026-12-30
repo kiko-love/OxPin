@@ -1,12 +1,10 @@
 //! 只读几何基准。显式指定 PID，绝不激活目标窗口、移动光标、读控件文字或截图。
 use super::*;
 use std::time::Duration;
+use windows::Win32::UI::Accessibility::TreeScope_Descendants;
 use windows::Win32::{
     Foundation::LPARAM,
-    UI::{
-        Accessibility::*,
-        WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId},
-    },
+    UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId},
 };
 
 unsafe extern "system" fn collect(hwnd: HWND, data: LPARAM) -> windows::core::BOOL {
@@ -107,17 +105,37 @@ fn real_window_geometry() {
         );
         let mut snapshot = Snapshot::default();
         let session = Instant::now();
-        let _ = hit_window(
+        let mut early = None;
+        let target = std::env::var("OXPIN_PROBE_POINT")
+            .ok()
+            .and_then(|p| {
+                let (x, y) = p.split_once(',')?;
+                let at = [x.parse().ok()?, y.parse().ok()?];
+                bounds.contains(at[0], at[1]).then_some(at)
+            })
+            .unwrap_or([bounds.x + bounds.w / 2, bounds.y + bounds.h / 2]);
+        let complete = hit_window(
             Some(&uia),
             &mut snapshot,
             session,
             hwnd,
             bounds,
-            [bounds.x + bounds.w / 2, bounds.y + bounds.h / 2],
+            target,
+            |hits| early = Some((session.elapsed().as_micros(), hits[0])),
         );
+        let full_us = session.elapsed().as_micros();
+        if let Some((us, hit)) = early {
+            eprintln!(
+                "point-first={us}us size={}x{} first-match={} in-stack={}",
+                hit.w,
+                hit.h,
+                complete.first() == Some(&hit),
+                complete.contains(&hit)
+            );
+        }
         eprintln!(
             "first-request={}us geometry={}",
-            session.elapsed().as_micros(),
+            full_us,
             snapshot.rects.len()
         );
         if snapshot.refresh_at.is_some() {
@@ -130,6 +148,7 @@ fn real_window_geometry() {
                 hwnd,
                 bounds,
                 [bounds.x + bounds.w / 2, bounds.y + bounds.h / 2],
+                |_| {},
             );
             eprintln!(
                 "refresh={}us geometry={}",
@@ -138,6 +157,14 @@ fn real_window_geometry() {
             );
         }
         let expected = reference(&uia, hwnd, bounds).unwrap_or_default();
+        if let Some((_, hit)) = early {
+            eprintln!(
+                "point-reference={} area={}x{}",
+                expected.contains(&hit),
+                hit.w,
+                hit.h
+            );
+        }
         let mut times = Vec::new();
         let mut exact = 0;
         let mut leaf = 0;
@@ -159,7 +186,7 @@ fn real_window_geometry() {
             };
             let at = [target.x + target.w / 2, target.y + target.h / 2];
             let time = Instant::now();
-            let hits = hit_window(Some(&uia), &mut snapshot, session, hwnd, bounds, at);
+            let hits = hit_window(Some(&uia), &mut snapshot, session, hwnd, bounds, at, |_| {});
             times.push(time.elapsed().as_micros());
             if hits.len() > 1 {
                 specific += 1;

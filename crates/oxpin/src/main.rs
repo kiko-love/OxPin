@@ -15,6 +15,7 @@ use oxpin_ui::{SettingsDeps, UiEvent};
 static HOTKEY_ID: AtomicU32 = AtomicU32::new(0);
 
 fn main() -> anyhow::Result<()> {
+    oxpin_system::initialize_dpi();
     let (mut config, _) = oxpin_config::load_or_default();
     let db_path = dirs::data_local_dir()
         .context("无法定位本地数据目录")?
@@ -71,13 +72,21 @@ fn main() -> anyhow::Result<()> {
         .as_ref()
         .and_then(|manager| manager.capture())
         .map(|key| key.id());
+    let pin_key = oxpin_system::HotkeyManager::new("F3").ok();
+    let hide_key = oxpin_system::HotkeyManager::new("Ctrl+Shift+F3").ok();
+    let pin_id = pin_key.as_ref().and_then(|m| m.capture()).map(|k| k.id());
+    let toggle_id = hide_key.as_ref().and_then(|m| m.capture()).map(|k| k.id());
     let hotkey = RefCell::new(hotkey);
     let ui = events.clone();
     GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
         if ev.state() != HotKeyState::Pressed {
             return;
         }
-        if Some(ev.id()) == text_id {
+        if Some(ev.id()) == pin_id {
+            let _ = ui.try_send(UiEvent::PinClipboard);
+        } else if Some(ev.id()) == toggle_id {
+            let _ = ui.try_send(UiEvent::Pins(oxpin_ui::PinCommand::Toggle));
+        } else if Some(ev.id()) == text_id {
             let _ = ui.try_send(UiEvent::CaptureText(Instant::now()));
         } else if ev.id() == HOTKEY_ID.load(Ordering::Acquire) {
             let _ = ui.try_send(UiEvent::Capture(Instant::now()));
@@ -87,6 +96,10 @@ fn main() -> anyhow::Result<()> {
     MenuEvent::set_event_handler(Some(move |ev: MenuEvent| {
         let command = match ev.id().as_ref() {
             "capture" => UiEvent::Capture(Instant::now()),
+            "pin" => UiEvent::PinClipboard,
+            "toggle-pins" => UiEvent::Pins(oxpin_ui::PinCommand::Toggle),
+            "arrange" => UiEvent::Pins(oxpin_ui::PinCommand::Arrange),
+            "unlock" => UiEvent::Pins(oxpin_ui::PinCommand::Unlock),
             "settings" => UiEvent::OpenSettings,
             "quit" => UiEvent::Quit,
             _ => return,
@@ -96,6 +109,8 @@ fn main() -> anyhow::Result<()> {
     let _tray = oxpin_system::Tray::new("OxPin").context("创建托盘失败")?;
     let config = Arc::new(RwLock::new(config));
     let deps = SettingsDeps {
+        pin_hotkey: pin_id.is_some(),
+        hide_hotkey: toggle_id.is_some(),
         text_hotkey: text_id.map(|_| OCR_KEY),
         register: Box::new(move |spec| {
             let key = hotkey
@@ -118,6 +133,7 @@ fn main() -> anyhow::Result<()> {
     let prefetch = snap_tx.clone();
     std::thread::spawn(move || controller::run(rx, shared, storage, ui, prefetch));
     let tx = controller.clone();
+    let clip = tx.clone();
     oxpin_ui::run(
         config,
         deps,
@@ -125,6 +141,9 @@ fn main() -> anyhow::Result<()> {
             inbox,
             events,
             snap_tx,
+            load_clipboard: Box::new(move || {
+                let _ = clip.send(controller::ControllerMsg::Clipboard);
+            }),
             capture: Box::new(move |start| {
                 tx.send(controller::ControllerMsg::Capture(start)).is_ok()
             }),

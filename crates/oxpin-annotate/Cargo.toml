@@ -8,3 +8,4 @@ publish.workspace = true
 
 [dependencies]
 tiny-skia = "0.12.0"
+windows = { version = "0.62.2", features = ["Win32_Graphics_Gdi"] }

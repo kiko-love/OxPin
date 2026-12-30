@@ -4,11 +4,26 @@
 //! 显示端按 `1 / pixels_per_point` 缩放绘制，保存时由 [`compose`]
 //! 直接合成到 RGBA 缓冲上（tiny-skia 抗锯齿）。
 
+mod effects;
+mod lettering;
+pub use lettering::text_frame;
 use tiny_skia::{LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
 /// 标注工具。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
+    Select,
+    Text,
+    Number,
+    Redact,
+    Mosaic,
+    Blur,
+    Zoom,
+    Line,
+    Dash,
+    Spotlight,
+    Ruler,
+    Eraser,
     Rectangle,
     Ellipse,
     Arrow,
@@ -36,6 +51,7 @@ impl Style {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Annotation {
     pub id: u64,
+    pub label: String,
     pub tool: Tool,
     /// 笔画点序列：矩形/椭圆为 [对角1, 对角2]，箭头为 [尾, 头]，画笔为折线。
     pub points: Vec<[f32; 2]>,
@@ -54,6 +70,7 @@ impl Layer {
         let id = self.next_id;
         self.next_id += 1;
         self.items.push(Annotation {
+            label: String::new(),
             id,
             tool,
             points,
@@ -167,6 +184,8 @@ pub fn ellipse_polygon(min: [f32; 2], max: [f32; 2], segments: u32) -> Vec<[f32;
 ///
 /// `scale`：标注坐标 → 缓冲像素的缩放（通常 1.0；标注本身已是物理像素）。
 pub fn compose(base: &mut [u8], width: u32, height: u32, items: &[Annotation]) {
+    // Sampling tools must not carry protected pixels into adjacent regions.
+    redact(base, width, height, items);
     let Some(mut pixmap) = PixmapMut::from_bytes(base, width, height) else {
         return;
     };
@@ -196,6 +215,15 @@ pub fn compose(base: &mut [u8], width: u32, height: u32, items: &[Annotation]) {
         };
 
         match item.tool {
+            Tool::Redact | Tool::Select | Tool::Eraser => {}
+            Tool::Text
+            | Tool::Number
+            | Tool::Blur
+            | Tool::Mosaic
+            | Tool::Zoom
+            | Tool::Spotlight
+            | Tool::Ruler
+            | Tool::Dash => effects::apply(pixmap.data_mut(), width, height, item),
             Tool::Rectangle => {
                 if let (Some([x0, y0]), Some([x1, y1])) =
                     (item.points.first().copied(), item.points.get(1).copied())
@@ -238,7 +266,7 @@ pub fn compose(base: &mut [u8], width: u32, height: u32, items: &[Annotation]) {
                     }
                 }
             }
-            Tool::Pen | Tool::Highlighter => {
+            Tool::Pen | Tool::Highlighter | Tool::Line => {
                 if item.points.len() >= 2 {
                     let mut pb = PathBuilder::new();
                     pb.move_to(item.points[0][0], item.points[0][1]);
@@ -251,6 +279,14 @@ pub fn compose(base: &mut [u8], width: u32, height: u32, items: &[Annotation]) {
                 }
             }
         }
+    }
+    // Redaction is a final overwrite, independent of layer order and opacity.
+    redact(base, width, height, items);
+}
+
+pub fn redact(base: &mut [u8], width: u32, height: u32, items: &[Annotation]) {
+    for item in items.iter().filter(|a| a.tool == Tool::Redact) {
+        effects::apply(base, width, height, item);
     }
 }
 
@@ -367,6 +403,7 @@ mod tests {
     fn compose_pen_draws_pixels() {
         let mut base = vec![255u8; 20 * 10 * 4]; // 白底
         let items = [Annotation {
+            label: String::new(),
             id: 0,
             tool: Tool::Pen,
             points: vec![[0.0, 5.0], [20.0, 5.0]],
@@ -389,6 +426,7 @@ mod tests {
     fn compose_highlighter_blends_with_alpha() {
         let mut base = vec![255u8; 20 * 10 * 4];
         let items = [Annotation {
+            label: String::new(),
             id: 0,
             tool: Tool::Highlighter,
             points: vec![[0.0, 5.0], [20.0, 5.0]],

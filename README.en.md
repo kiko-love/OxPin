@@ -2,8 +2,9 @@
 
 <div align="center">
 
-**Screenshot capture, annotation and on-device OCR for Windows**
+**Screen capture, floating pins, annotation and on-device OCR for Windows**
 
+[![Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#build-from-source)
 [![Rust](https://img.shields.io/badge/Rust-2024-B7410E?style=flat-square)](rust-toolchain.toml)
 [![GPUI Kit](https://img.shields.io/badge/GPUI_Kit-1.2.0-52525B?style=flat-square)](https://crates.io/crates/gpui-kit/1.2.0)
@@ -11,19 +12,50 @@
 
 [简体中文](README.md) · English
 
-[Quick start](#quick-start) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md) · [Contribute](CONTRIBUTING.md)
+[Get OxPin](#get-oxpin) · [Quick start](#quick-start) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
-Press <kbd>F1</kbd>, select a control or drag a region, draw an arrow and double-click to copy. To copy text directly, press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> and select a region.
+## Get OxPin
+
+OxPin runs on Windows x64 with a Simplified Chinese interface.
+
+- **Published builds** include `OxPin-…-windows-x64.zip` and its `.sha256` checksum under **Assets** on [GitHub Releases](https://github.com/kiko-love/OxPin/releases).
+- **Before the first release or to try the latest changes**, sign in to GitHub and open the latest successful `main` run in [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain). Download `OxPin-windows-x64` under **Artifacts** and extract it to get both files.
+
+Extract the entire portable ZIP and keep the `models` folder beside `OxPin.exe`. Run `OxPin.exe` and right-click its tray icon for settings, active shortcuts or the exit command.
+
+If Windows reports a missing `VCRUNTIME140.dll`, install Microsoft's [Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) and try again.
+
+<details>
+<summary>Check the portable ZIP's SHA-256</summary>
+
+Open PowerShell in the folder containing the ZIP and checksum. The hashes in these two outputs should match.
+
+```powershell
+Get-FileHash .\OxPin-*-windows-x64.zip -Algorithm SHA256
+Get-Content .\OxPin-*-windows-x64.zip.sha256
+```
+
+</details>
 
 ## Quick start
 
+| Task | Default shortcut |
+| --- | --- |
+| Capture and copy | Press `F1`, click a control or drag a region, then double-click the selection |
+| Copy text directly | Press `Ctrl+Alt+T` and drag over the text |
+| Pin a selection or clipboard content | `F3` |
+| Show or hide all pins | `Ctrl+Shift+F3` |
+| Cancel capture | `Esc` |
+
 ### Capture a single chart
 
-Hover over a chart and check the blue outline. Scroll up to expand the selection to a container or the whole window. Scroll down to narrow it, then click to confirm. Drag to select custom-drawn controls that don't expose accessibility information. The preview keeps the original brightness across the screen.
+Hover over a chart. OxPin looks for the control under the pointer first, then fills in its parent regions. Scroll up to expand the selection to a container or the whole window. Scroll down to narrow it, then click to confirm. Drag to select custom-drawn controls that don't expose accessibility information. The preview keeps the original brightness across the screen.
 
 ![The selection follows the page views chart, leaving the adjacent traffic sources out](docs/images/snap.webp)
+
+Select across monitors. Drag a handle to resize, hold Space and drag to move, or use arrow keys to nudge by one physical pixel. Hold Ctrl or Shift with an arrow to expand or shrink that edge. Click the size label and type `1280x720`. Use `Tab` to toggle window snapping, `R` to recall a region, `F5` to refresh, `I` for the color picker and `C` to copy a HEX value.
 
 ### Point out a deadline
 
@@ -31,13 +63,21 @@ Highlight a task, draw a box around the deadline and add an arrow. Adjust the co
 
 ![A highlighted task and a red arrow pointing to a deadline on a dark project board](docs/images/markup.webp)
 
+Use `T` for text, `Ctrl+Enter` to confirm, `N` to number steps and `V` to select annotations. Move them with arrows, duplicate with `Ctrl+D`, change stacking order with `[` and `]` or press `Delete`. The additional tools include a ruler, spotlight and magnification.
+
+### Keep a reference on top
+
+Press `P` or `F3` to pin a selection. Outside capture, `F3` pins an image, text or a hex color from the clipboard. Drag to move, scroll to zoom, Ctrl-scroll for opacity or double-click for a thumbnail. Use `L` to lock, `T` for click-through, and the tray to restore mouse input. Assign groups with `1`–`9` and arrange from the tray. Press `Ctrl+Shift+F3` to toggle all pins.
+
+Press Space to annotate a flattened pin and `P` to create a new one. Use `E` to copy recognized text, `Ctrl+C` to copy the image, `Ctrl+S` to save or `Esc` to close.
+
 ### Copy event details from a ticket
 
 Press `E` over a control or after selecting a region to review the recognized text. Copy a few lines or press `Ctrl+Enter` to copy everything. Press `Esc` to return to the selection and again to cancel. Use `Ctrl+Shift+C` during capture to skip the review step.
 
 ![A workshop ticket beside the editable text recognized by Windows OCR](docs/images/ocr.webp)
 
-OCR uses the original, unannotated selection. Screenshots and recognition stay on your device. The system clipboard and synced folders may retain copies. See [Privacy](PRIVACY.md) for storage locations and removal.
+Use `Ctrl+Alt+T` to select text and copy it. The portable package runs [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) locally for short lines and simple text blocks. Complex layouts fall back to Windows OCR with the installed language packs. During capture, OCR reads the selection with solid redactions applied. Blur, mosaic and other marks leave the underlying text available to OCR. Screenshots and recognition stay on your device. The system clipboard and synced folders may retain copies. See [Privacy](PRIVACY.md) for storage locations and removal.
 
 ### Customize the shortcuts and theme
 
@@ -48,17 +88,21 @@ Open settings (设置) from the tray to select a light, dark or system theme. If
 <sub>The example pages, data and ticket are fictional. The landscape is AI-generated. OxPin rendered the selection, annotations, toolbar and settings offscreen. Windows OCR read the ticket.</sub>
 
 > [!NOTE]
-> The current build targets Windows x64, uses a Simplified Chinese interface and captures the primary display only. Windows OCR needs an installed recognition language. Check small text, numbers and icons before sharing.
+> The current build targets Windows x64, uses a Simplified Chinese interface and captures across displays up to 16,384 pixels per axis and 100 million pixels total. The first recognition loads the model for reuse. Windows OCR needs an installed recognition language. Check small text, numbers and icons before sharing.
 
 ## Build from source
 
-OxPin targets Windows x64. Install [Rustup](https://rustup.rs/) with the MSVC toolchain, [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with Desktop development with C++ and the Windows SDK, and [CMake](https://cmake.org/download/) on your PATH. Run this in PowerShell at the repository root.
+OxPin targets Windows x64. Install [Rustup](https://rustup.rs/) with the MSVC toolchain, [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with Desktop development with C++ and the Windows SDK, and [CMake](https://cmake.org/download/) on your PATH. Run this in PowerShell 7 at the repository root.
 
 ```powershell
+# Optional. Skip this step to use Windows OCR alone.
+./scripts/Get-OcrModel.ps1
 cargo run --release --locked -p oxpin -- --settings
 ```
 
 Rustup uses the version in [rust-toolchain.toml](rust-toolchain.toml). Run `.\target\release\oxpin.exe` without arguments to start in the system tray. Right-click the tray icon to open settings (设置) or quit (退出).
+
+Run `./scripts/Build-Portable.ps1` in PowerShell 7 to build a ZIP with the executable, offline recognition model, source, license notices and a separate SHA-256 checksum in `dist`. Settings and history remain in your user profile. Pass `-WithoutOcrModel` for a Windows OCR-only package.
 
 Saved images go to the OxPin folder in Pictures by default. You can change the location on the 保存 page.
 

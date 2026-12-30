@@ -2,8 +2,9 @@
 
 <div align="center">
 
-**Windows 截图、标注与本地文字识别**
+**Windows 截图、贴图、标注与本地文字识别**
 
+[![Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#从源码运行)
 [![Rust](https://img.shields.io/badge/Rust-2024-B7410E?style=flat-square)](rust-toolchain.toml)
 [![GPUI Kit](https://img.shields.io/badge/GPUI_Kit-1.2.0-52525B?style=flat-square)](https://crates.io/crates/gpui-kit/1.2.0)
@@ -11,19 +12,57 @@
 
 简体中文 · [English](README.en.md)
 
-[快速上手](#快速上手) · [从源码运行](#从源码运行) · [隐私说明](PRIVACY.md) · [参与贡献](CONTRIBUTING.md)
+[获取 OxPin](#获取-oxpin) · [快速上手](#快速上手) · [从源码运行](#从源码运行) · [隐私说明](PRIVACY.md) · [参与贡献](CONTRIBUTING.md)
 
 </div>
 
-按下 <kbd>F1</kbd>，选中一个控件或拖出任意区域，画上箭头后双击复制。只想要图片里的文字？按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd>，选中区域后就能粘贴到其他应用。
+## 获取 OxPin
+
+OxPin 运行在 Windows x64 上，界面为简体中文。
+
+- **发布版本**可在 [GitHub Releases](https://github.com/kiko-love/OxPin/releases) 的 **Assets** 中下载 `OxPin-…-windows-x64.zip` 和同名的 `.sha256` 校验文件。
+- **首发前或试用最新改动**，登录 GitHub，打开 [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain) 最近一次成功的 `main` 构建。在 **Artifacts** 中下载 `OxPin-windows-x64`，解压一层即可得到上述两个文件。
+
+完整解压便携包，保留 `OxPin.exe` 旁的 `models` 文件夹。运行 `OxPin.exe` 后，右键系统托盘中的 OxPin 图标可打开设置、查看快捷键或退出。
+
+如果启动时提示缺少 `VCRUNTIME140.dll`，请安装微软提供的 [Visual C++ v14 运行库（x64）](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170) 后重试。
+
+<details>
+<summary>如何核对便携包的 SHA-256</summary>
+
+在便携包和校验文件所在的目录打开 PowerShell，运行以下命令。两行输出的哈希值应一致。
+
+```powershell
+Get-FileHash .\OxPin-*-windows-x64.zip -Algorithm SHA256
+Get-Content .\OxPin-*-windows-x64.zip.sha256
+```
+
+</details>
 
 ## 快速上手
 
+| 想做什么 | 默认快捷键 |
+| --- | --- |
+| 截图并复制 | `F1` 后单击控件或拖动框选，双击选区 |
+| 直接复制图片里的文字 | `Ctrl+Alt+T` 后框选，松手即识别 |
+| 把截图或剪贴板内容贴到桌面 | `F3` |
+| 隐藏或显示全部贴图 | `Ctrl+Shift+F3` |
+| 退出截图 | `Esc` |
+
 ### 只截需要的那张图表
 
-鼠标移到图表上，蓝框会显示当前范围。向上滚动可以扩大到整张卡片或窗口，向下滚动缩小范围，单击确认。遇到无法识别的自绘控件，直接按住左键拖动框选。选区内外都保留原来的亮度。
+鼠标移到图表上，蓝框会先标出指针下的控件，再补全可切换的父级范围。向上滚动可以扩大到整张卡片或窗口，向下滚动缩小范围，单击确认。遇到无法识别的自绘控件，直接按住左键拖动框选。选区内外都保留原来的亮度。
 
 ![访问概览中，蓝色选框只选中左侧的浏览量趋势图，右侧流量来源不在选区内](docs/images/snap.webp)
+
+在多屏桌面上可跨屏框选。`Tab` 切换窗口与控件吸附，`R` 恢复上一次完成截图的范围，`F5` 重新取图。
+
+| 操作 | 方法 |
+| --- | --- |
+| 微调选区 | 拖动八个手柄缩放，按住空格拖动平移。方向键移动 1 个物理像素，配合 `Ctrl` 扩张对应边，配合 `Shift` 收缩 |
+| 输入尺寸 | 单击尺寸标签，输入 `1280x720` 后按回车 |
+| 取色 | 悬停时按 `C` 复制 HEX，`I` 切换取色模式。放大镜显示像素和桌面坐标 |
+| 放到桌面 | 选区确定后按 `P` 或 `F3`。退出截图后按 `F3` 可将剪贴板图片、文字或 `#RRGGBB` 贴到桌面 |
 
 ### 标出需要同事确认的细节
 
@@ -31,13 +70,21 @@
 
 ![深色项目看板上用荧光笔划出核对安装包版本号的任务，红框与箭头标出今天 18 点的截止时间](docs/images/markup.webp)
 
+用 `T` 添加文字，`Ctrl+Enter` 确认，双击文字可修改。`N` 连续编号，`A` 画箭头，`B` 画笔，`M` 马赛克。更多工具包含直线、虚线、模糊、局部放大、聚光灯和标尺。按 `V` 选择标注，拖动或用方向键移动。`Ctrl+D` 复制对象，`[` / `]` 调整层级，`Delete` 删除，`Ctrl+Y` 重做。
+
+### 边看参考图边工作
+
+贴图支持拖动贴边、滚轮缩放、`Ctrl+滚轮` 调透明度、双击缩成缩略图。`0` 恢复原始大小，`L` 锁定位置，`T` 开启鼠标穿透，托盘菜单可解除穿透。`1` 到 `9` 设置分组，托盘菜单可按组排列。`Ctrl+Shift+F3` 隐藏或显示全部贴图。
+
+在贴图上按 `E` 识字并复制，`Ctrl+C` 复制图片，`Ctrl+S` 保存，`Esc` 关闭。空格打开已合成的图片继续标注，按 `P` 创建新贴图。要保留原有对象的可编辑状态，请在首次贴图前完成编辑。
+
 ### 复制票据里的时间和地点
 
 悬停或选中后按 `E`，也可以点击「提取文字」。在右侧校对识别结果，按 `Ctrl+Enter` 复制全部，或选中其中几行复制。按 `Esc` 返回选区，再按一次退出截图。无需校对时，截图中按 `Ctrl+Shift+C` 直接识别并复制。
 
 ![左侧是城市摄影工作坊的电子票，右侧是 Windows OCR 识别出的中英文活动信息，可直接编辑](docs/images/ocr.webp)
 
-OxPin 把选区的原始像素交给本机 Windows OCR。箭头、涂画和工具栏不会进入识别结果。复制后内容会进入系统剪贴板。详见[本地数据与隐私](PRIVACY.md)。
+按 `Ctrl+Alt+T` 框选即可识字并复制。截图时，OxPin 先应用「纯色遮盖」，再在本机识别选区。便携包使用 [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) 识别中英文短句和简单段落，复杂页面回退到 Windows OCR。箭头、马赛克和模糊等效果不参与这一步。分享敏感内容前请用纯色遮盖并核对结果。复制后内容会进入系统剪贴板。详见[本地数据与隐私](PRIVACY.md)。
 
 ### 按自己的习惯设置
 
@@ -48,17 +95,21 @@ OxPin 把选区的原始像素交给本机 Windows OCR。箭头、涂画和工�
 <sub>演示使用虚构的网页、数据和票据，山景配图由 AI 生成。选框、工具栏、标注和设置页均由 OxPin 离屏渲染，票据文字由 Windows OCR 实际识别。</sub>
 
 > [!NOTE]
-> 当前版本面向 Windows x64，界面为简体中文，仅捕获主显示器。控件吸附取决于目标应用提供的辅助功能信息。OCR 需要已安装的 Windows 文字识别语言包，小字和图标可能需要人工校对。
+> 当前版本面向 Windows x64，界面为简体中文，支持多显示器，桌面总宽和总高各不超过 16,384 像素，总面积不超过一亿像素。控件吸附取决于目标应用提供的辅助功能信息。首次识字需要加载模型，后续识别会复用它。Windows OCR 回退需要相应的系统识别语言包。小字、金额和编号请人工校对。
 
 ## 从源码运行
 
-当前提供源码构建方式。准备 [Rustup](https://rustup.rs/) 的 MSVC 工具链、[Visual Studio C++ 生成工具](https://visualstudio.microsoft.com/visual-cpp-build-tools/)（选择「使用 C++ 的桌面开发」和 Windows SDK）以及 [CMake](https://cmake.org/download/)。在仓库根目录打开 PowerShell，确认 `cmake --version` 可用，然后运行：
+准备 [Rustup](https://rustup.rs/) 的 MSVC 工具链、[Visual Studio C++ 生成工具](https://visualstudio.microsoft.com/visual-cpp-build-tools/)（选择「使用 C++ 的桌面开发」和 Windows SDK）以及 [CMake](https://cmake.org/download/)。在仓库根目录打开 PowerShell 7，确认 `cmake --version` 可用，然后运行：
 
 ```powershell
+# 可选，下载并校验中英文识别模型，跳过此步将使用 Windows OCR
+./scripts/Get-OcrModel.ps1
 cargo run --release --locked -p oxpin -- --settings
 ```
 
 首次构建会下载依赖，Rust 版本由 [rust-toolchain.toml](rust-toolchain.toml) 固定。之后直接运行 `.\target\release\oxpin.exe` 即可驻留托盘。右键托盘图标可打开设置或退出。
+
+在 PowerShell 7 中运行 `./scripts/Build-Portable.ps1`，可在 `dist` 下生成包含程序、离线识别模型、对应源码和许可声明的 Windows x64 ZIP 及 SHA-256 校验文件。解压后运行 `OxPin.exe`，设置和历史仍存放在用户目录。构建时可加 `-WithoutOcrModel` 仅使用 Windows OCR。
 
 默认图片目录为系统「图片」下的 `OxPin` 文件夹，可在「设置 → 保存」中更改。
 
