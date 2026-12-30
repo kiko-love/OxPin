@@ -66,3 +66,6 @@ jobs:
           if ($LASTEXITCODE -or !($output -match 'class=CabinetWClass') -or !($output -match 'samples=40')) {
             throw 'Explorer was not measured'
           }
+          if ($env:SCENARIO -like 'header-*' -and !($output -match 'point-reference=true area=272x25')) {
+            throw 'Early geometry did not match the reference column header'
+          }

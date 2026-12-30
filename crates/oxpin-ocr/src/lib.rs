@@ -1,4 +1,5 @@
 //! 离线文字识别。只接受用户选区，不读取桌面，不上传图片。
+mod mobile;
 use image::{GrayImage, imageops};
 use windows::{
     Globalization::Language,
@@ -84,7 +85,7 @@ fn normalize_shortcuts(text: String) -> String {
     out
 }
 
-fn prepare(rgba: &[u8], width: u32, height: u32, max: u32) -> Result<GrayImage, String> {
+fn grayscale(rgba: &[u8], width: u32, height: u32) -> Result<GrayImage, String> {
     if width == 0
         || height == 0
         || (width as usize)
@@ -108,7 +109,11 @@ fn prepare(rgba: &[u8], width: u32, height: u32, max: u32) -> Result<GrayImage, 
             *v = 255 - *v;
         }
     }
-    let src = GrayImage::from_raw(width, height, bytes).ok_or("选区尺寸无效")?;
+    GrayImage::from_raw(width, height, bytes).ok_or_else(|| "选区尺寸无效".into())
+}
+
+fn prepare(src: GrayImage, max: u32) -> GrayImage {
+    let (width, height) = src.dimensions();
     // Crops of a small label often have glyphs below the engine's reliable
     // size. Keep the more expensive cubic filter bounded to small strips.
     let small = height <= 52 && width <= 1200;
@@ -121,10 +126,10 @@ fn prepare(rgba: &[u8], width: u32, height: u32, max: u32) -> Result<GrayImage, 
     };
     let factor = (max as f32 / width.max(height) as f32).min(preferred);
     if factor == 1. {
-        return Ok(src);
+        return src;
     }
     let size = |v: u32| ((v as f32 * factor).round() as u32).clamp(1, max);
-    Ok(imageops::resize(
+    imageops::resize(
         &src,
         size(width),
         size(height),
@@ -133,7 +138,7 @@ fn prepare(rgba: &[u8], width: u32, height: u32, max: u32) -> Result<GrayImage, 
         } else {
             imageops::FilterType::Triangle
         },
-    ))
+    )
 }
 
 fn read_lines(engine: &OcrEngine, image: &GrayImage) -> windows::core::Result<String> {
@@ -163,10 +168,18 @@ pub fn recognize(rgba: &[u8], width: u32, height: u32) -> Result<String, String>
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
         .map_err(|e| format!("初始化 Windows OCR 失败 · {e}"))?;
     let _guard = Apartment;
+    let gray = grayscale(rgba, width, height)?;
+    if let Some(text) = mobile::recognize(&gray) {
+        return Ok(text);
+    }
+    windows_text(gray)
+}
+
+fn windows_text(gray: GrayImage) -> Result<String, String> {
     let engine =
         engine().map_err(|_| "未找到 OCR 语言包，请在 Windows 语言设置中安装文字识别。")?;
     let max = OcrEngine::MaxImageDimension().map_err(|e| e.to_string())?;
-    let image = prepare(rgba, width, height, max)?;
+    let image = prepare(gray, max);
     let text = read_lines(&engine, &image).map_err(|e| format!("识别失败 · {e}"))?;
     if text.is_empty() {
         return Err("没有识别到文字，请重新选择清晰的文字区域。".into());
@@ -205,9 +218,12 @@ mod tests {
 
     #[test]
     fn checks_dimensions_and_handles_inverted_images() {
-        assert!(prepare(&[], 0, 0, 128).is_err());
-        assert!(prepare(&[0; 4], 10, 10, 128).is_err());
-        let gray = prepare(&[0, 0, 0, 255].repeat(60 * 12), 60, 12, 100).unwrap();
+        assert!(grayscale(&[], 0, 0).is_err());
+        assert!(grayscale(&[0; 4], 10, 10).is_err());
+        let gray = prepare(
+            grayscale(&[0, 0, 0, 255].repeat(60 * 12), 60, 12).unwrap(),
+            100,
+        );
         assert_eq!(gray.dimensions(), (100, 20));
         assert!(gray.as_raw().iter().all(|&p| p == 255));
     }

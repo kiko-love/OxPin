@@ -13,7 +13,7 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_None, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest,
-    TreeScope_Descendants, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
+    TreeScope_Subtree, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
     UIA_DocumentControlTypeId, UIA_GroupControlTypeId, UIA_IsOffscreenPropertyId,
     UIA_PaneControlTypeId, UIA_ProcessIdPropertyId, UIA_WindowControlTypeId,
 };
@@ -282,6 +282,10 @@ impl Controls {
             let point_cache = cache.Clone().ok()?;
             point_cache.AddProperty(UIA_ProcessIdPropertyId).ok()?;
             point_cache.AddProperty(UIA_ControlTypePropertyId).ok()?;
+            cache.SetTreeScope(TreeScope_Subtree).ok()?;
+            cache
+                .SetTreeFilter(&automation.ControlViewCondition().ok()?)
+                .ok()?;
             Some(Self {
                 automation,
                 cache,
@@ -326,17 +330,26 @@ impl Controls {
     /// 只向提供程序请求一次几何快照。不依赖父节点有边界，也不保留跨进程控件引用。
     fn rectangles(&self, hwnd: HWND, outer: SnapRect) -> windows::core::Result<Vec<SnapRect>> {
         unsafe {
-            let root = self.automation.ElementFromHandle(hwnd)?;
-            let all = root.FindAllBuildCache(
-                TreeScope_Descendants,
-                &self.automation.ControlViewCondition()?,
-                &self.cache,
-            )?;
+            let root = self
+                .automation
+                .ElementFromHandleBuildCache(hwnd, &self.cache)?;
+            let mut pending = vec![root];
             let mut rects = Vec::new();
-            for i in 0..all.Length()?.min(MAX_RECTS) {
-                let Ok(child) = all.GetElement(i) else {
-                    continue;
-                };
+            let mut remaining = MAX_RECTS;
+            // Iterate locally cached children even when a parent has no bounds.
+            // Never query individual providers while walking the snapshot.
+            while let Some(child) = pending.pop() {
+                if remaining > 0
+                    && let Ok(children) = child.GetCachedChildren()
+                {
+                    let take = children.Length()?.min(remaining);
+                    remaining -= take;
+                    for i in (0..take).rev() {
+                        if let Ok(next) = children.GetElement(i) {
+                            pending.push(next);
+                        }
+                    }
+                }
                 if child.CachedIsOffscreen().is_ok_and(|v| v.as_bool()) {
                     continue;
                 }

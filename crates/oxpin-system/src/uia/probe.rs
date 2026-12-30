@@ -1,6 +1,7 @@
 //! 只读几何基准。显式指定 PID，绝不激活目标窗口、移动光标、读控件文字或截图。
 use super::*;
 use std::time::Duration;
+use windows::Win32::UI::Accessibility::TreeScope_Descendants;
 use windows::Win32::{
     Foundation::LPARAM,
     UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId},

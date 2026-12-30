@@ -59,3 +59,72 @@ fn labeled_text() {
         assert!(readable >= 44 && errors * 4 < count);
     }
 }
+
+#[test]
+#[ignore = "Requires the verified mobile model and synthetic mixed text fixtures"]
+fn mixed_text() {
+    use super::{Apartment, RO_INIT_MULTITHREADED, RoInitialize, grayscale, mobile, windows_text};
+    // SAFETY: the apartment is scoped to this synchronous test.
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.unwrap();
+    let _guard = Apartment;
+    let root = std::path::PathBuf::from(std::env::var_os("OXPIN_OCR_MIXED").unwrap());
+    let atlas = image::open(root.join("mixed.png")).unwrap().to_rgba8();
+    let labels = std::fs::read_to_string(root.join("mixed.txt")).unwrap();
+    assert_eq!(labels.lines().count(), 112);
+    let lang = super::engine()
+        .and_then(|e| e.RecognizerLanguage()?.LanguageTag())
+        .map(|s| s.to_string_lossy())
+        .unwrap_or_default();
+    let compare = lang.starts_with("zh");
+    eprintln!("windows-language={lang} compare={compare}");
+    let chars = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<Vec<_>>();
+    for (group, rows) in labels.lines().collect::<Vec<_>>().chunks(96).enumerate() {
+        let (mut edits, mut total, mut exact, mut accelerated, mut preserved) = (0, 0, 0, 0, 0);
+        let mut times = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            let mut fields = row.splitn(5, '|');
+            let mut number = || fields.next().unwrap().parse::<u32>().unwrap();
+            let (size, y, w, h) = (number(), number(), number(), number());
+            let label = fields.next().unwrap().replace('~', "\n");
+            let image = image::imageops::crop_imm(&atlas, 0, y, w, h).to_image();
+            let clock = Instant::now();
+            let gray = grayscale(&image, w, h).unwrap();
+            let model = mobile::recognize(&gray);
+            let used = model.is_some();
+            accelerated += usize::from(used);
+            let actual = model.unwrap_or_else(|| windows_text(gray.clone()).unwrap_or_default());
+            let us = clock.elapsed().as_micros();
+            let target = chars(&label);
+            let error = distance(&target, &chars(&actual));
+            let before = if compare {
+                distance(&target, &chars(&windows_text(gray).unwrap_or_default())) as i32
+            } else {
+                -1
+            };
+            let line_count = actual.lines().count();
+            preserved += usize::from(line_count == label.lines().count());
+            let n = target.len();
+            eprintln!("MIXED {group},{i},{size},{n},{before},{error},{line_count},{used},{us}");
+            if i > 0 {
+                times.push(us);
+            }
+            edits += error;
+            total += n;
+            exact += usize::from(error == 0);
+        }
+        times.sort_unstable();
+        let n = rows.len();
+        let p95 = times[(times.len() * 95).div_ceil(100) - 1];
+        eprintln!(
+            "mixed-group={group} n={n} model={accelerated} lines={preserved} exact={exact} errors={edits}/{total} p95={p95}us"
+        );
+        assert!(
+            accelerated * 10 >= n * 9,
+            "model unavailable or rejected most inputs"
+        );
+        assert!(
+            edits * 10 < total && preserved * 10 >= n * 9,
+            "mixed text recognition regression"
+        );
+    }
+}

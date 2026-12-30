@@ -5272,6 +5272,7 @@ name = "oxpin-ocr"
 version = "0.2.0"
 dependencies = [
  "image",
+ "sha2",
  "windows 0.62.2",
 ]
 
