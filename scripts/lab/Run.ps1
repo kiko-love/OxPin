@@ -102,7 +102,7 @@ if ($App -eq 'Scenes') {
     $window.Document.CurrentViewMode = 4
     Start-Sleep -Seconds 2
     & $hostPath scenes explorer $window.HWND
-    if ($LASTEXITCODE) {throw "Explorer fixture failed"}
+    $explorerResult=$LASTEXITCODE
     $page = Join-Path $dir 'fixture.html'
     @"
 <!doctype html><meta charset="utf-8"><title>Review tasks</title>
@@ -122,7 +122,7 @@ button{width:200px;height:90px;border:0;padding:0;background:#1362b7;color:white
     if (!$chrome) {throw "Missing browser window"}
     Start-Sleep -Seconds 4
     & $hostPath scenes chrome $chrome.MainWindowHandle.ToInt64()
-    if ($LASTEXITCODE) {throw "Browser fixture failed"}
+    if ($LASTEXITCODE -or $explorerResult) {throw "Fixture errors explorer=$explorerResult browser=$LASTEXITCODE"}
     exit 0
 }
 $results = & $hostPath $App $Rounds | ForEach-Object {Write-Host $_; $_}

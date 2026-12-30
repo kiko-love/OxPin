@@ -9,13 +9,25 @@ using System.Windows.Automation;
 partial class DesktopLab {
     static Rectangle Header(IntPtr hwnd) {
         var root=AutomationElement.FromHandle(hwnd);
-        var condition=new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.HeaderItem);
-        foreach(AutomationElement e in root.FindAll(TreeScope.Descendants,condition)){
-            var r=e.Current.BoundingRectangle;
-            if(!e.Current.IsOffscreen && r.Width>=80 && r.Height>=15 && r.X>0 && r.Y>0 && r.Right<=sw && r.Bottom<=sh)
-                return new Rectangle((int)r.Left,(int)r.Top,(int)r.Width,(int)r.Height);
+        // In the Windows 11 shell a column can be a UIColumnHeader button,
+        // a HeaderItem, or a shell element named after the corresponding field.
+        Rectangle column=Rectangle.Empty, file=Rectangle.Empty, command=Rectangle.Empty;
+        foreach(AutomationElement e in root.FindAll(TreeScope.Descendants,Condition.TrueCondition)){
+            var c=e.Current;
+            var r=c.BoundingRectangle;
+            if(c.IsOffscreen || r.IsEmpty || r.Width<32 || r.Height<14 || r.X<=0 || r.Y<=0 || r.Right>sw || r.Bottom>sh)continue;
+            var box=new Rectangle((int)r.Left,(int)r.Top,(int)r.Width,(int)r.Height);
+            bool isHeader=c.ControlType==ControlType.HeaderItem || c.ClassName=="UIColumnHeader" ||
+                c.Name=="Name" || c.Name=="Date modified" || c.AutomationId=="System.ItemNameDisplay" && !c.Name.StartsWith("report-");
+            if(isHeader && r.Width>=64 && r.Height<=52 && column.IsEmpty)column=box;
+            if(c.Name.StartsWith("report-") && r.Width>=70 && r.Height<=42 &&
+                (file.IsEmpty || file.Width>box.Width))file=box;
+            if(c.ControlType==ControlType.Button && r.Width>=40 && r.Height<=54 && r.Top>=root.Current.BoundingRectangle.Top+40 && command.IsEmpty)command=box;
         }
-        throw new Exception("No visible Details column");
+        if(!column.IsEmpty){Console.WriteLine("Reference: column header");return column;}
+        if(!file.IsEmpty){Console.WriteLine("Reference: report file");return file;}
+        if(!command.IsEmpty){Console.WriteLine("Reference: toolbar button");return command;}
+        throw new Exception("No visible reference control");
     }
     static Rectangle PageButton(){
         // Detect the CSS rectangle independently of Chromium's accessibility state.
