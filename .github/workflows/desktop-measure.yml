@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [Compare, Probes, Scenes, Quick]
+        app: [Compare, Probes, Scenes, Quick, Quick2, Quick3, Outline, Outline2, Outline3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -36,9 +36,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $runId = 52782642879
+          $runId = 52785137992
           $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
-          if ($LASTEXITCODE -or $head -ne '21eccaac655a219b097670a938f06ae49b78b574') { throw 'Unexpected build revision' }
+          if ($LASTEXITCODE -or $head -ne 'b73abced399f7d0f68fec27f00144c6871d7be01') { throw 'Unexpected build revision' }
           $isProbe = '${{ matrix.app }}' -eq 'Probes'
           $artifact = if ($isProbe) { 'probes' } else { 'release' }
           $out = if ($isProbe) { 'probes' } else { 'lab/OxPin' }
@@ -51,7 +51,9 @@ jobs:
       - name: Isolated Windows UI
         env:
           LAB_RUNNER: ${{ runner.environment }}
-        run: ./scripts/lab/Run.ps1 -App ${{ matrix.app }} -Rounds 30
+        run: |
+          $scenario = '${{ matrix.app }}' -replace '[0-9]+$', ''
+          ./scripts/lab/Run.ps1 -App $scenario -Rounds 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: failure()
         with:

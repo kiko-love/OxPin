@@ -79,12 +79,63 @@ partial class DesktopLab {
         for(int i=0;i<3 && Overlay();i++){MouseClick(8,16);Thread.Sleep(200);}
         Thread.Sleep(420);
     }
+    // Read actual painted pixels, independently of the window and UIA timers.
+    // Check all four edges to reject the magnifier, a parent and blank frames.
+    static bool OutlinePainted(Rectangle box) {
+        int w=box.Width+4,h=box.Height+4;
+        int[] pixels;
+        using(var bmp=Grab(box.X-2,box.Y-2,w,h))pixels=Pixels(bmp);
+        int[] hits=new int[4];
+        for(int x=2;x<w-2;x++){
+            if(SnapColor(pixels[w+x]))hits[0]++;
+            if(SnapColor(pixels[(h-2)*w+x]))hits[1]++;
+        }
+        for(int y=2;y<h-2;y++){
+            if(SnapColor(pixels[y*w+1]))hits[2]++;
+            if(SnapColor(pixels[y*w+w-2]))hits[3]++;
+        }
+        return Math.Min(hits[0],hits[1])*5>=box.Width*4 && Math.Min(hits[2],hits[3])*5>=box.Height*4;
+    }
+    static bool SnapColor(int pixel) {
+        return Math.Abs(((pixel>>16)&255)-39)<=3 && Math.Abs(((pixel>>8)&255)-149)<=3 && (pixel&255)>=252;
+    }
+    static int MeasureOutline(string scene, IntPtr hwnd, bool browser, int offset) {
+        // Fixed reference from the identical 1024x768 Explorer fixture. Do not
+        // touch its accessibility provider until the first hotkey is complete.
+        if(sw!=1024 || sh!=768)throw new Exception("Unexpected screen for the column reference");
+        var box=browser?PageButton(offset):new Rectangle(290,206,272,25);
+        name="OxPin";
+        if(timeBeginPeriod(1)!=0)throw new Exception("Timer unavailable");
+        try{
+            for(int i=0;i<(browser?3:10);i++){
+                if(GetForegroundWindow()!=hwnd)throw new Exception("Fixture is no longer active");
+                SetCursorPos(box.Left+box.Width*3/4,box.Top+box.Height/2);
+                Thread.Sleep(320);
+                if(OutlinePainted(box))throw new Exception("Outline already present");
+                var timer=Trigger();
+                int samples=0;
+                do {
+                    samples++;
+                    if(OutlinePainted(box))break;
+                    if(timer.ElapsedMilliseconds>2000)throw new Exception("Missing target outline for "+scene);
+                    Thread.Sleep(2);
+                }while(true);
+                Console.WriteLine("OUTLINE {0},{1},{2},{3}",scene,i,Time(timer),samples);
+                MouseClick(8,16);
+                Thread.Sleep(550);
+                if(Overlay())throw new Exception("Overlay did not close");
+                if(!browser && i==0 && Header(hwnd)!=box)throw new Exception("Column reference changed");
+            }
+        }finally{timeEndPeriod(1);}
+        return 0;
+    }
     static int Scenes(string scene,IntPtr hwnd){
         comparison=true;
         SetForegroundWindow(hwnd);Thread.Sleep(800);
         if(GetForegroundWindow()!=hwnd)throw new Exception("Cannot focus application fixture");
         bool browser=scene.StartsWith("chrome-");
         int offset=browser?int.Parse(scene.Substring(7)):0;
+        if(Environment.GetEnvironmentVariable("OXPIN_LAB_OUTLINE")=="1")return MeasureOutline(scene,hwnd,browser,offset);
         Rectangle box=browser?PageButton(offset):Header(hwnd);
         Console.WriteLine("Target {0} {1}",scene,box);
         string[] tools={"OxPin","PixPin","Snipaste"};

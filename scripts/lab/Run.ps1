@@ -1,5 +1,5 @@
 #Requires -Version 7
-param([ValidateSet('PixPin','Snipaste','OxPin','Probes','Compare','Scenes','Quick')][string]$App, [int]$Rounds=2)
+param([ValidateSet('PixPin','Snipaste','OxPin','Probes','Compare','Scenes','Quick','Outline')][string]$App, [int]$Rounds=2)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:LAB_RUNNER -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:GITHUB_REF -ne 'refs/heads/bench/desktop-v020') {
@@ -69,7 +69,7 @@ if ($App -eq 'Probes') {
 }
 $tools = @($App)
 if ($App -eq 'Quick') { $tools=@('OxPin') }
-if ($App -in 'Compare','Scenes') {
+if ($App -in 'Compare','Scenes','Outline') {
     # The VM is disposable. Reserve a distinct unmodified key for each utility.
     $folder = Join-Path $env:APPDATA 'OxPin'
     [void][IO.Directory]::CreateDirectory($folder)
@@ -77,6 +77,10 @@ if ($App -in 'Compare','Scenes') {
     if (Test-Path $path) {throw 'Expected a fresh OxPin profile'}
     '{"hotkeyCapture":"F9"}' | Set-Content -LiteralPath $path -Encoding utf8NoBOM
     $tools=@('PixPin','Snipaste','OxPin')
+    if ($App -eq 'Outline') {
+        $tools=@('OxPin')
+        $env:OXPIN_LAB_OUTLINE='1'
+    }
 }
 $running=@()
 foreach ($tool in $tools) {
@@ -96,10 +100,11 @@ if ($App -eq 'Quick') {
     if ($LASTEXITCODE) { throw "Quick OCR failed" }
     exit 0
 }
-if ($App -eq 'Scenes') {
+if ($App -in 'Scenes','Outline') {
     $samples = Join-Path $dir 'Reports'
     [void][IO.Directory]::CreateDirectory($samples)
-    foreach ($i in 1..12) {"Sample row $i" | Set-Content (Join-Path $samples "report-$i.txt")}
+    $rows = if ($App -eq 'Outline') {120} else {12}
+    foreach ($i in 1..$rows) {"Sample row $i" | Set-Content (Join-Path $samples "report-$i.txt")}
     $shell=New-Object -ComObject Shell.Application
     $shell.Open($samples)
     Start-Sleep -Seconds 5
