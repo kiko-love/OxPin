@@ -89,6 +89,24 @@ jobs:
           cargo metadata --manifest-path "$root/source/Cargo.toml" --locked --offline --no-deps --format-version 1 | Out-Null
           if ($LASTEXITCODE) { throw 'Invalid packaged workspace' }
           Write-Host "Verified $($zip.Name) SHA256 $hash and $($files.Count) source files"
+      - name: Smoke test first launch from the extracted ZIP
+        if: runner.environment == 'github-hosted'
+        run: |
+          $root = Get-Item "$env:RUNNER_TEMP/portable/OxPin-*-windows-x64"
+          $db = Join-Path $env:LOCALAPPDATA 'OxPin/oxpin.db'
+          if (Test-Path -LiteralPath $db) { throw 'Expected a clean runner profile' }
+          $app = Start-Process -FilePath "$($root.FullName)/OxPin.exe" -WorkingDirectory $root.FullName -WindowStyle Hidden -PassThru
+          try {
+            if (!$app.WaitForInputIdle(30000)) { throw 'OxPin did not enter its message loop' }
+            if ($app.WaitForExit(5000)) { throw "OxPin exited early with code $($app.ExitCode)" }
+            if (!(Test-Path -LiteralPath $db) -or !(Get-Item -LiteralPath $db).Length) {
+              throw 'OxPin did not initialize its local database'
+            }
+            Write-Host 'Portable OxPin started and initialized its database'
+          } finally {
+            if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
+            $app.Dispose()
+          }
       - name: Archive portable build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
