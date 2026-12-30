@@ -556,7 +556,9 @@ impl Render for OverlayWindow {
             .inset_0()
             .cursor(self.canvas_cursor(scale))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_down))
-            .on_mouse_down(
+            // Keep the overlay alive through the release. Closing on press
+            // delivers WM_RBUTTONUP to the underlying browser or shell.
+            .on_mouse_up(
                 MouseButton::Right,
                 cx.listener(|this, _, w, cx| this.context_back(w, cx)),
             )

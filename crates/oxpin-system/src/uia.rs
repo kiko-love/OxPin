@@ -105,6 +105,14 @@ impl RegionDetector {
                 // 所有 UIA 对象的创建、使用和释放都在本线程完成。
                 let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
                 let automation = com.then(Controls::new).flatten();
+                if let Some(controls) = &automation {
+                    // Pay UIA's initial service connection cost on this MTA
+                    // before a gesture. No properties, children, hit testing or
+                    // other applications are queried during this handshake.
+                    // SAFETY: the interface and temporary root stay on this MTA.
+                    drop(unsafe { controls.automation.GetRootElement() });
+                }
+                let metrics = std::env::var_os("OXPIN_METRICS").is_some();
                 let mut snapshot = Snapshot::default();
                 while let Some((session, at)) = next() {
                     let before = snapshot.key;
@@ -112,7 +120,13 @@ impl RegionDetector {
                     let mut regions =
                         regions_at(automation.as_ref(), &mut snapshot, session, at, |initial| {
                             connected = publish(session, at, initial, false);
+                            if metrics {
+                                eprintln!("[oxpin] early-hit={}us", session.elapsed().as_micros());
+                            }
                         });
+                    if metrics && before != snapshot.key {
+                        eprintln!("[oxpin] window-hit={}us", session.elapsed().as_micros());
+                    }
                     if !connected {
                         break;
                     }
