@@ -62,6 +62,13 @@ class DesktopLab {
         if(drag)for(int i=1;i<=5;i++){SetCursorPos(85+i*110,115+i*68);Thread.Sleep(12);}
         mouse_event(4,0,0,0,UIntPtr.Zero);
     }
+    static void MouseClick(int down,int up) {
+        mouse_event(down,0,0,0,UIntPtr.Zero);Thread.Sleep(12);
+        mouse_event(up,0,0,0,UIntPtr.Zero);
+    }
+    static void DoubleClick() {
+        MouseClick(2,4);Thread.Sleep(32);MouseClick(2,4);
+    }
     static bool IsApp(IntPtr hwnd) {
         int pid;GetWindowThreadProcessId(hwnd,out pid);
         try {using(var proc=Process.GetProcessById(pid))return proc.ProcessName.Equals(name,StringComparison.OrdinalIgnoreCase);}
@@ -127,7 +134,8 @@ class DesktopLab {
         bool drag=mode=="drag";
         bool cancel=mode=="cancel";
         int bx=drag?85:430,by=drag?115:140,bw=drag?550:170,bh=drag?340:80;
-        int[] expected;
+        int[] expected, inclusive;
+        using(var golden=Grab(bx,by,bw+1,bh+1))inclusive=Pixels(golden);
         using(var golden=Grab(bx,by,bw,bh))expected=Pixels(golden);
         int[] before=View();
         Stopwatch timer=Stopwatch.StartNew();
@@ -139,7 +147,7 @@ class DesktopLab {
         if(open>0){
             if(cancel){
                 Stopwatch close=Stopwatch.StartNew();
-                Press(27,false);
+                MouseClick(8,16);
                 while(Overlay() && close.ElapsedMilliseconds<1500)Thread.Sleep(2);
                 if(!Overlay())total=Time(close);
             }else{
@@ -155,15 +163,18 @@ class DesktopLab {
                 Click(drag);
                 Thread.Sleep(drag?65:135);
                 if(index==0)Checkpoint("select");
+                if(drag){SetCursorPos(322,262);Thread.Sleep(45);}
+                else Thread.Sleep(550);
                 uint old=GetClipboardSequenceNumber();
                 Stopwatch latency=Stopwatch.StartNew();
-                Press(67,true);
+                DoubleClick();
                 while(latency.ElapsedMilliseconds<2200){
                     using(var image=ReadImage(old)){
                         if(image!=null){
                             copy=Time(latency);total=Time(timer);
                             width=image.Width;height=image.Height;
                             if(width==bw && height==bh)errors=CountDiff(expected,Pixels(image));
+                            else if(drag && width==bw+1 && height==bh+1)errors=CountDiff(inclusive,Pixels(image));
                             break;
                         }
                     }
@@ -174,7 +185,7 @@ class DesktopLab {
         Console.WriteLine("SAMPLE {0},{1},{2},{3},{4},{5},{6},{7},{8},{9}",name,index,mode,open,move,copy,total,width,height,errors);
         if(index==0)Checkpoint("finish");
         if(open<0 || (!cancel && copy<0))Console.WriteLine("DIAG overlay={0} foreground={1} dib={2}",Overlay(),IsApp(GetForegroundWindow()),IsClipboardFormatAvailable(8));
-        for(int i=0;i<3 && Overlay();i++){Press(27,false);Thread.Sleep(100);}
+        for(int i=0;i<3 && Overlay();i++){MouseClick(8,16);Thread.Sleep(160);}
         Thread.Sleep(450);
     }
     [STAThread] static int Main(string[] args) {

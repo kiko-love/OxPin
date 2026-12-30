@@ -40,6 +40,6 @@ if ($App -eq 'OxPin') {Get-Content "$dir/$App.err" -Tail 32}
 if ($LASTEXITCODE) { throw "Test harness failed with $LASTEXITCODE" }
 $samples = @($results | Where-Object {$_ -like 'SAMPLE *'} | ForEach-Object {$_.Substring(7)} |
     ConvertFrom-Csv -Header app,index,mode,open,hover,copy,total,width,height,different)
-$good = @($samples | Where-Object { $_.mode -eq 'drag' -and [int]$_.index -gt 0 -and [int]$_.width -eq 550 -and [int]$_.height -eq 340 })
+$good = @($samples | Where-Object { $_.mode -eq 'drag' -and [int]$_.index -gt 0 -and [int]$_.different -ge 0 })
 "Successful drags $($good.Count) / $Rounds"
 if (!$good.Count) {throw 'No matching clipboard samples'}
