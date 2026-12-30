@@ -27,6 +27,14 @@ if ($App -eq 'Probes') {
     }
     function Test-WindowGeometry([string]$Name) {
         Start-Sleep -Seconds 4
+        if ($Name -eq 'chrome') {
+            for ($attempt=0;$attempt -lt 20;$attempt++) {
+                if (Get-Process -Name chrome -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0) { break }
+                Start-Sleep -Seconds 1
+            }
+            Start-Sleep -Seconds 3
+        }
+        Get-Process -Name $Name -ErrorAction SilentlyContinue | Select-Object Id,SessionId,MainWindowHandle | Format-Table
         $ids = @(Get-Process -Name $Name -ErrorAction SilentlyContinue | ForEach-Object Id)
         if (!$ids.Count) { throw "$Name did not start" }
         $env:OXPIN_PROBE_PID = $ids -join ','
@@ -51,7 +59,8 @@ if ($App -eq 'Probes') {
 <script>for(let i=0;i<12;i++){const b=document.createElement('button');b.textContent='Task '+(i+1);document.body.appendChild(b);}</script>
 "@ | Set-Content $page -Encoding utf8NoBOM
     $browser = Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe'
-    $browserArgs = @('--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking',"--user-data-dir=$dir/temporary-profile","--app=$([uri]::new($page).AbsoluteUri)")
+    $browserArgs = @('--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking',"--user-data-dir=$dir/temporary-profile",'--new-window',([uri]::new($page).AbsoluteUri))
+    Write-Host "Launching Chrome $((Get-Item $browser).VersionInfo.ProductVersion) for the local fixture"
     Start-Process -FilePath $browser -ArgumentList $browserArgs -WindowStyle Normal
     Test-WindowGeometry chrome
     if ($failed.Count) { throw "Failed probes $failed" }
