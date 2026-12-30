@@ -13,13 +13,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [Compare, Probes]
+        app: [Compare, Probes, Scenes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Verify official portable packages
-        if: matrix.app == 'Compare'
+        if: matrix.app != 'Probes'
         run: |
           $packages = @(
             @{ Name='Snipaste'; Url='https://download.snipaste.com/archives/Snipaste-2.11.3-x64.zip'; Sha='CBF572E18A79C93F9A573BBCCAB2ED8566141759A0C656C768932F0FEDF94189' }

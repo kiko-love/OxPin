@@ -1,5 +1,5 @@
 #Requires -Version 7
-param([ValidateSet('PixPin','Snipaste','OxPin','Probes','Compare')][string]$App, [int]$Rounds=2)
+param([ValidateSet('PixPin','Snipaste','OxPin','Probes','Compare','Scenes')][string]$App, [int]$Rounds=2)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:LAB_RUNNER -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:GITHUB_REF -ne 'refs/heads/bench/desktop-v020') {
@@ -8,7 +8,8 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:LAB_RUNNER -ne 'github-hosted' -or
 $dir = Join-Path $env:RUNNER_TEMP 'desktop-lab'
 [void][IO.Directory]::CreateDirectory($dir)
 $hostPath = Join-Path $dir 'DesktopLab.exe'
-& "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/out:$hostPath" "$PSScriptRoot\DesktopLab.cs"
+$wpf = "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\WPF"
+& "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/reference:$wpf\UIAutomationClient.dll" "/reference:$wpf\UIAutomationTypes.dll" "/reference:$wpf\WindowsBase.dll" "/out:$hostPath" "$PSScriptRoot\DesktopLab.cs" "$PSScriptRoot\Scenes.cs"
 if ($LASTEXITCODE) { throw 'Lab build failed' }
 "UserInteractive=$([Environment]::UserInteractive) session=$((Get-Process -Id $PID).SessionId)"
 if (![Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) {throw 'Inactive desktop'}
@@ -67,7 +68,7 @@ if ($App -eq 'Probes') {
     exit 0
 }
 $tools = @($App)
-if ($App -eq 'Compare') {
+if ($App -in 'Compare','Scenes') {
     # The VM is disposable. Reserve a distinct unmodified key for each utility.
     $folder = Join-Path $env:APPDATA 'OxPin'
     [void][IO.Directory]::CreateDirectory($folder)
@@ -88,6 +89,41 @@ foreach ($tool in $tools) {
 Start-Sleep -Seconds $(if ($tools -contains 'PixPin'){24}else{6})
 foreach ($proc in $running) {
     if ($proc.HasExited) {throw "Tool exited with $($proc.ExitCode)"}
+}
+if ($App -eq 'Scenes') {
+    $samples = Join-Path $dir 'Reports'
+    [void][IO.Directory]::CreateDirectory($samples)
+    foreach ($i in 1..12) {"Sample row $i" | Set-Content (Join-Path $samples "report-$i.txt")}
+    $shell=New-Object -ComObject Shell.Application
+    $shell.Open($samples)
+    Start-Sleep -Seconds 5
+    $window = $shell.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $samples } | Select-Object -First 1
+    if (!$window) {throw "Missing reports folder"}
+    $window.Document.CurrentViewMode = 4
+    Start-Sleep -Seconds 2
+    & $hostPath scenes explorer $window.HWND
+    if ($LASTEXITCODE) {throw "Explorer fixture failed"}
+    $page = Join-Path $dir 'fixture.html'
+    @"
+<!doctype html><meta charset="utf-8"><title>Review tasks</title>
+<style>body{font:18px Segoe UI;margin:45px;background:#edf3fa}
+button{width:200px;height:90px;border:0;padding:0;background:#1362b7;color:white;font:18px Segoe UI}</style>
+<h1>Quarterly report</h1><p>12 items ready to review</p><button>Review</button>
+"@ | Set-Content $page -Encoding utf8NoBOM
+    $browser = Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe'
+    $browserArgs = @('--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking',"--user-data-dir=$dir/temporary-profile",'--new-window',([uri]::new($page).AbsoluteUri))
+    Write-Host "Testing Chrome $((Get-Item $browser).VersionInfo.ProductVersion)"
+    Start-Process -FilePath $browser -ArgumentList $browserArgs -WindowStyle Normal
+    foreach ($i in 1..25) {
+        Start-Sleep -Seconds 1
+        $chrome = Get-Process -Name chrome -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
+        if ($chrome) {break}
+    }
+    if (!$chrome) {throw "Missing browser window"}
+    Start-Sleep -Seconds 4
+    & $hostPath scenes chrome $chrome.MainWindowHandle.ToInt64()
+    if ($LASTEXITCODE) {throw "Browser fixture failed"}
+    exit 0
 }
 $results = & $hostPath $App $Rounds | ForEach-Object {Write-Host $_; $_}
 if ($App -eq 'OxPin') {Get-Content "$dir/$App.err" -Tail 32}

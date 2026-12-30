@@ -10,7 +10,7 @@ using System.Windows.Forms;
 using System.IO;
 using System.Collections.Generic;
 
-class DesktopLab {
+partial class DesktopLab {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
@@ -212,6 +212,7 @@ class DesktopLab {
         sw=Screen.PrimaryScreen.Bounds.Width;sh=Screen.PrimaryScreen.Bounds.Height;
         Console.WriteLine("Desktop {0}x{1}, session {2}",sw,sh,Process.GetCurrentProcess().SessionId);
         if(sw<760 || sh<560)return 91;
+        if(args[0]=="scenes")return Scenes(args[1],new IntPtr(long.Parse(args[2])));
         var thread=new Thread(Fixture);thread.IsBackground=true;thread.SetApartmentState(ApartmentState.STA);thread.Start();
         if(!shown.WaitOne(8000))return 92;
         if(args[0]=="fixture"){Thread.Sleep(600000);return 0;}
