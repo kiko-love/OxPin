@@ -232,6 +232,13 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                     pins.suspend(true, cx);
                                 }
                                 pending = (channels.capture)(start);
+                                if pending && quick_text {
+                                    cx.background_executor()
+                                        .spawn(async {
+                                            oxpin_ocr::preload();
+                                        })
+                                        .detach();
+                                }
                                 if !pending {
                                     pins.suspend(false, cx);
                                 }

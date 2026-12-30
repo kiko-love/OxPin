@@ -162,6 +162,11 @@ fn read_lines(engine: &OcrEngine, image: &GrayImage) -> windows::core::Result<St
     Ok(output.join("\n"))
 }
 
+/// 快捷识字开始时在后台调用，与框选并行。未安装模型时不做下载。
+pub fn preload() {
+    mobile::preload();
+}
+
 /// 在后台工作线程同步调用。任何失败都保留原选区和剪贴板。
 pub fn recognize(rgba: &[u8], width: u32, height: u32) -> Result<String, String> {
     // SAFETY: WinRT 初始化与清理都在本工作线程完成。

@@ -282,14 +282,28 @@ fn bands(image: &GrayImage) -> Option<Vec<Band>> {
     Some(output)
 }
 
+fn reader() -> Option<&'static Reader> {
+    READER.get_or_init(|| Reader::load(&model_dir()?)).as_ref()
+}
+
+pub(super) fn preload() {
+    if READER.get().is_some() {
+        return;
+    }
+    // The caller runs this on a background executor, never the GPUI thread.
+    // SAFETY: initialize and balance WinRT on this worker only.
+    if unsafe { super::RoInitialize(super::RO_INIT_MULTITHREADED) }.is_ok() {
+        let _guard = super::Apartment;
+        let _ = reader();
+    }
+}
+
 pub(super) fn recognize(gray: &GrayImage) -> Option<String> {
     if gray.width() > 2048 || gray.height() > 420 || gray.width() < 8 || gray.height() < 6 {
         return None;
     }
-    let reader = READER
-        .get_or_init(|| Reader::load(&model_dir()?))
-        .as_ref()?;
     let lines = bands(gray)?;
+    let reader = reader()?;
     let mut output = Vec::with_capacity(lines.len());
     for b in lines {
         let src =

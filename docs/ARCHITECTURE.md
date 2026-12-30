@@ -12,7 +12,7 @@ OxPin 是 Windows 桌面应用。入口在 [main.rs](../crates/oxpin/src/main.rs
 
 ## 识字走独立路径
 
-[识字面板](../crates/oxpin-ui/src/overlay/ocr.rs) 从冻结帧裁剪选区，只合成纯色遮盖。[OCR 模块](../crates/oxpin-ocr/src/lib.rs) 对副本进行灰度转换，按需反相或放大。[混排识别](../crates/oxpin-ocr/src/mobile.rs) 对宽不超过 2,048、高不超过 420 像素的简单选区尝试分行，最多六行。首次使用时校验同目录下模型和字典的 SHA-256，再通过 Windows ML 建立可复用的 CPU 会话。模型输入按行缩放到 48 像素高，按 CTC 规则去重。低置信度、模型缺失或复杂版面交由 Windows.Media.Ocr 识别整个选区，短条文字使用三倍双三次插值。识别失败时保留选区。取消面板会丢弃迟到的回调，避免覆盖剪贴板。
+[识字面板](../crates/oxpin-ui/src/overlay/ocr.rs) 从冻结帧裁剪选区，只合成纯色遮盖。[OCR 模块](../crates/oxpin-ocr/src/lib.rs) 对副本进行灰度转换，按需反相或放大。[混排识别](../crates/oxpin-ocr/src/mobile.rs) 对宽不超过 2,048、高不超过 420 像素的简单选区尝试分行，最多六行。快捷识字在触发取图后并行预加载，其余入口首次识别时再加载。加载时校验同目录下模型和字典的 SHA-256，再通过 Windows ML 建立可复用的 CPU 会话。模型输入按行缩放到 48 像素高，按 CTC 规则去重。低置信度、模型缺失或复杂版面交由 Windows.Media.Ocr 识别整个选区，短条文字使用三倍双三次插值。识别失败时保留选区。取消面板会丢弃迟到的回调，避免覆盖剪贴板。
 
 ## 标注和贴图
 
