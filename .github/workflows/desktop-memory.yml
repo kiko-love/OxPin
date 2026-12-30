@@ -9,16 +9,16 @@ permissions:
 jobs:
   crop:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Verify and download the same native tests as the desktop measurements
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $runId = 52785137992
+          $runId = 52789047274
           $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
-          if ($LASTEXITCODE -or $head -ne 'b73abced399f7d0f68fec27f00144c6871d7be01') { throw 'Unexpected build revision' }
-          foreach ($attempt in 1..76) {
+          if ($LASTEXITCODE -or $head -ne '62a0216403b1ad6ee7d0d5bd92c66ce0e967cbd4') { throw 'Unexpected build revision' }
+          foreach ($attempt in 1..93) {
             $ready = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId/artifacts" --jq '.artifacts[].name'
             if ($ready -contains 'probes') { break }
             Start-Sleep -Seconds 15
