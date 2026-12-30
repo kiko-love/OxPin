@@ -1,0 +1,77 @@
+# ![OxPin · 在旅行手记上圈出山间木屋并用箭头指向它](docs/images/hero.webp)
+
+<div align="center">
+
+**Windows 截图、标注与本地文字识别**
+
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#从源码运行)
+[![Rust](https://img.shields.io/badge/Rust-2024-B7410E?style=flat-square)](rust-toolchain.toml)
+[![GPUI Kit](https://img.shields.io/badge/GPUI_Kit-1.2.0-52525B?style=flat-square)](https://crates.io/crates/gpui-kit/1.2.0)
+[![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?style=flat-square)](LICENSE)
+
+简体中文 · [English](README.en.md)
+
+[快速上手](#快速上手) · [从源码运行](#从源码运行) · [隐私说明](PRIVACY.md) · [参与贡献](CONTRIBUTING.md)
+
+</div>
+
+按下 <kbd>F1</kbd>，选中一个控件或拖出任意区域，画上箭头后双击复制。只想要图片里的文字？按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd>，选中区域后就能粘贴到其他应用。
+
+## 快速上手
+
+### 只截需要的那张图表
+
+鼠标移到图表上，蓝框会显示当前范围。向上滚动可以扩大到整张卡片或窗口，向下滚动缩小范围，单击确认。遇到无法识别的自绘控件，直接按住左键拖动框选。选区内外都保留原来的亮度。
+
+![访问概览中，蓝色选框只选中左侧的浏览量趋势图，右侧流量来源不在选区内](docs/images/snap.webp)
+
+### 标出需要同事确认的细节
+
+用荧光笔划出待办事项，再用矩形和箭头标出截止时间。工具栏可以调整颜色和线宽。按 `Ctrl+Z` 撤销，双击选区或按 `Ctrl+C` 复制，按 `Enter` 保存 PNG，默认同时复制。
+
+![深色项目看板上用荧光笔划出核对安装包版本号的任务，红框与箭头标出今天 18 点的截止时间](docs/images/markup.webp)
+
+### 复制票据里的时间和地点
+
+悬停或选中后按 `E`，也可以点击「提取文字」。在右侧校对识别结果，按 `Ctrl+Enter` 复制全部，或选中其中几行复制。按 `Esc` 返回选区，再按一次退出截图。无需校对时，截图中按 `Ctrl+Shift+C` 直接识别并复制。
+
+![左侧是城市摄影工作坊的电子票，右侧是 Windows OCR 识别出的中英文活动信息，可直接编辑](docs/images/ocr.webp)
+
+OxPin 把选区的原始像素交给本机 Windows OCR。箭头、涂画和工具栏不会进入识别结果。复制后内容会进入系统剪贴板。详见[本地数据与隐私](PRIVACY.md)。
+
+### 按自己的习惯设置
+
+在托盘菜单打开「设置」，可选择浅色、深色或跟随系统。如果 `F1` 被占用，OxPin 会尝试 `Ctrl+Alt+O` 等备用键。在「截图」页可以查看或更换截图热键、设置延迟。全局识字热键冲突时，仍可点击「提取文字」。
+
+![深色截图设置和浅色系统设置，两种主题下的快捷键、截图延迟与自动复制选项](docs/images/themes.webp)
+
+<sub>演示使用虚构的网页、数据和票据，山景配图由 AI 生成。选框、工具栏、标注和设置页均由 OxPin 离屏渲染，票据文字由 Windows OCR 实际识别。</sub>
+
+> [!NOTE]
+> 当前版本面向 Windows x64，界面为简体中文，仅捕获主显示器。控件吸附取决于目标应用提供的辅助功能信息。OCR 需要已安装的 Windows 文字识别语言包，小字和图标可能需要人工校对。
+
+## 从源码运行
+
+当前提供源码构建方式。准备 [Rustup](https://rustup.rs/) 的 MSVC 工具链、[Visual Studio C++ 生成工具](https://visualstudio.microsoft.com/visual-cpp-build-tools/)（选择「使用 C++ 的桌面开发」和 Windows SDK）以及 [CMake](https://cmake.org/download/)。在仓库根目录打开 PowerShell，确认 `cmake --version` 可用，然后运行：
+
+```powershell
+cargo run --release --locked -p oxpin -- --settings
+```
+
+首次构建会下载依赖，Rust 版本由 [rust-toolchain.toml](rust-toolchain.toml) 固定。之后直接运行 `.\target\release\oxpin.exe` 即可驻留托盘。右键托盘图标可打开设置或退出。
+
+默认图片目录为系统「图片」下的 `OxPin` 文件夹，可在「设置 → 保存」中更改。
+
+## 开发与反馈
+
+- [变更记录](CHANGELOG.md) · 当前版本的功能范围
+- [贡献指南](CONTRIBUTING.md) · 本地检查、测试和提交变更
+- [架构说明](docs/ARCHITECTURE.md) · 截图、吸附、识别和导出流程
+- [测试与性能测量](docs/TESTING.md) · 如何复现离屏预览与计时
+- [安全报告](SECURITY.md) · 私下报告敏感问题
+
+## 许可与致谢
+
+Copyright © 2026 OxPin contributors. OxPin 采用 [GNU AGPL 第 3 版或任何更高版本](LICENSE)（`AGPL-3.0-or-later`）。分发时请保留适用的版权和许可声明，并按协议提供对应源码。
+
+感谢 [GPUI Kit](https://crates.io/crates/gpui-kit)、[Lucide](https://lucide.dev/)、[tiny-skia](https://crates.io/crates/tiny-skia) 和 [rusqlite](https://crates.io/crates/rusqlite) 等项目。第三方组件保留各自的许可证，见[第三方声明](THIRD-PARTY-NOTICES.txt)。

@@ -1,0 +1,521 @@
+//! 先定位覆盖层下的窗口，再合并原生子窗口和 UI Automation 控件层级。
+//! 全程使用物理像素，不获取控件文字、不向目标应用发送输入。
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, SyncSender};
+use std::time::Instant;
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::UI::Accessibility::{
+    AutomationElementMode_None, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest,
+    TreeScope_Descendants, UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CWP_SKIPINVISIBLE, CWP_SKIPTRANSPARENT, ChildWindowFromPointEx, GA_ROOT, GW_HWNDNEXT,
+    GetAncestor, GetClassNameW, GetCursorPos, GetWindow, GetWindowRect, IsIconic, IsWindowVisible,
+    WindowFromPoint,
+};
+
+/// 一次吸附结果（屏幕物理像素矩形）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SnapRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl SnapRect {
+    fn from_win32(rect: RECT) -> Option<Self> {
+        let (x, y) = (rect.left, rect.top);
+        let (w, h) = (
+            rect.right.checked_sub(rect.left)?,
+            rect.bottom.checked_sub(rect.top)?,
+        );
+        (w > 0 && h > 0).then_some(Self { x, y, w, h })
+    }
+
+    fn contains(&self, x: i32, y: i32) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+}
+
+const SEARCH_MAX_DEPTH: usize = 16;
+const MAX_RECTS: i32 = 4096;
+
+pub struct RegionDetector {
+    request_tx: SyncSender<[i32; 2]>,
+    result_rx: Receiver<Option<SnapRect>>,
+}
+
+impl RegionDetector {
+    /// 由捕获线程在取图前采样。坐标与 UIA、GDI 一样是屏幕物理像素。
+    pub fn cursor_position() -> Option<[i32; 2]> {
+        let mut point = POINT::default();
+        unsafe { GetCursorPos(&mut point) }.ok()?;
+        Some([point.x, point.y])
+    }
+
+    /// 启动探测线程（内部完成 COM 初始化）。
+    pub fn spawn() -> Self {
+        let (request_tx, request_rx) = std::sync::mpsc::sync_channel::<[i32; 2]>(1);
+        let (result_tx, result_rx) = std::sync::mpsc::channel::<Option<SnapRect>>();
+        Self::spawn_with(request_rx, result_tx);
+        Self {
+            request_tx,
+            result_rx,
+        }
+    }
+
+    /// 以外部提供的通道启动探测线程（供宿主把结果转发到 UI 桥）。
+    pub fn spawn_with(
+        request_rx: Receiver<[i32; 2]>,
+        result_tx: std::sync::mpsc::Sender<Option<SnapRect>>,
+    ) {
+        Self::spawn_picker(
+            move || request_rx.recv().ok().map(|p| (Instant::now(), p)),
+            move |_, _, regions, _| result_tx.send(regions.first().copied()).is_ok(),
+        );
+    }
+
+    /// 返回从最内层控件到顶层窗口的候选区域。仅传递几何数据。
+    pub fn spawn_picker(
+        mut next: impl FnMut() -> Option<(Instant, [i32; 2])> + Send + 'static,
+        mut publish: impl FnMut(Instant, [i32; 2], Vec<SnapRect>, bool) -> bool + Send + 'static,
+    ) {
+        std::thread::Builder::new()
+            .name("oxpin-region-detector".into())
+            .spawn(move || {
+                // 所有 UIA 对象的创建、使用和释放都在本线程完成。
+                let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+                let automation = com.then(Controls::new).flatten();
+                let mut snapshot = Snapshot::default();
+                while let Some((session, at)) = next() {
+                    let before = snapshot.key;
+                    let regions = regions_at(automation.as_ref(), &mut snapshot, session, at);
+                    let retry = before != snapshot.key && snapshot.refresh_at.is_some();
+                    if !publish(session, at, regions, retry) {
+                        break;
+                    }
+                }
+                drop(automation);
+                if com {
+                    unsafe { CoUninitialize() };
+                }
+            })
+            .expect("启动 UIA 探测线程失败");
+    }
+
+    /// 请求探测物理像素坐标处的吸附矩形（忙时丢弃，无背压堆积）。
+    pub fn request(&self, phys: [i32; 2]) {
+        let _ = self.request_tx.try_send(phys);
+    }
+
+    /// 取出最近一次探测结果。
+    pub fn poll(&self) -> Option<Option<SnapRect>> {
+        self.result_rx.try_recv().ok()
+    }
+}
+
+impl SnapRect {
+    fn intersect(self, parent: Self) -> Option<Self> {
+        Self::from_win32(RECT {
+            left: self.x.max(parent.x),
+            top: self.y.max(parent.y),
+            right: (self.x + self.w).min(parent.x + parent.w),
+            bottom: (self.y + self.h).min(parent.y + parent.h),
+        })
+    }
+    fn area(self) -> i64 {
+        i64::from(self.w) * i64::from(self.h)
+    }
+}
+
+fn visible_bounds(hwnd: HWND) -> Option<SnapRect> {
+    let mut rect = RECT::default();
+    let mut cloaked = 0u32;
+    // SAFETY: DWM 接收对应类型的缓冲区与字节数。窗口销毁时回退或跳过。
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return None;
+        }
+        let _ = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&raw mut cloaked).cast(),
+            size_of::<u32>() as u32,
+        );
+        if cloaked != 0 {
+            return None;
+        }
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut rect).cast(),
+            size_of::<RECT>() as u32,
+        )
+        .is_err()
+        {
+            GetWindowRect(hwnd, &mut rect).ok()?;
+        }
+    }
+    SnapRect::from_win32(rect)
+}
+
+fn window_at(point: POINT) -> Option<(HWND, SnapRect)> {
+    let skip = crate::window_topmost::OVERLAY.load(Ordering::Acquire);
+    // 仅跳过冻结层。设置窗口和它背后的应用仍然可以被选中。
+    let mut hwnd = unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) };
+    for _ in 0..128 {
+        if hwnd.is_invalid() {
+            break;
+        }
+        if hwnd.0 as isize != skip
+            && let Some(rect) = visible_bounds(hwnd)
+            && rect.contains(point.x, point.y)
+        {
+            return Some((hwnd, rect));
+        }
+        hwnd = unsafe { GetWindow(hwnd, GW_HWNDNEXT) }.ok()?;
+    }
+    None
+}
+
+fn native_children(
+    mut hwnd: HWND,
+    mut parent: SnapRect,
+    point: POINT,
+    regions: &mut Vec<SnapRect>,
+) {
+    for _ in 0..SEARCH_MAX_DEPTH {
+        let mut local = point;
+        let mut rect = RECT::default();
+        // 每个父窗口的客户区原点不同，重新从屏幕坐标换算。
+        if !unsafe { ScreenToClient(hwnd, &mut local) }.as_bool() {
+            break;
+        }
+        let child =
+            unsafe { ChildWindowFromPointEx(hwnd, local, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT) };
+        if child.is_invalid()
+            || child == hwnd
+            || unsafe { GetWindowRect(child, &mut rect) }.is_err()
+        {
+            break;
+        }
+        let Some(bounds) = SnapRect::from_win32(rect).and_then(|r| r.intersect(parent)) else {
+            break;
+        };
+        if !bounds.contains(point.x, point.y) {
+            break;
+        }
+        regions.push(bounds);
+        hwnd = child;
+        parent = bounds;
+    }
+}
+
+struct Controls {
+    automation: IUIAutomation,
+    cache: IUIAutomationCacheRequest,
+}
+
+impl Controls {
+    fn new() -> Option<Self> {
+        unsafe {
+            let automation: IUIAutomation =
+                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+            let cache = automation.CreateCacheRequest().ok()?;
+            cache
+                .SetAutomationElementMode(AutomationElementMode_None)
+                .ok()?;
+            cache.AddProperty(UIA_BoundingRectanglePropertyId).ok()?;
+            cache.AddProperty(UIA_IsOffscreenPropertyId).ok()?;
+            Some(Self { automation, cache })
+        }
+    }
+
+    /// 只向提供程序请求一次几何快照。不依赖父节点有边界，也不保留跨进程控件引用。
+    fn rectangles(&self, hwnd: HWND, outer: SnapRect) -> windows::core::Result<Vec<SnapRect>> {
+        unsafe {
+            let root = self.automation.ElementFromHandle(hwnd)?;
+            let all = root.FindAllBuildCache(
+                TreeScope_Descendants,
+                &self.automation.ControlViewCondition()?,
+                &self.cache,
+            )?;
+            let mut rects = Vec::new();
+            for i in 0..all.Length()?.min(MAX_RECTS) {
+                let Ok(child) = all.GetElement(i) else {
+                    continue;
+                };
+                if child.CachedIsOffscreen().is_ok_and(|v| v.as_bool()) {
+                    continue;
+                }
+                if let Ok(r) = child.CachedBoundingRectangle()
+                    && let Some(rect) = SnapRect::from_win32(r).and_then(|r| r.intersect(outer))
+                    && rect.w >= 2
+                    && rect.h >= 2
+                    && rect != outer
+                {
+                    rects.push(rect);
+                }
+            }
+            rects.sort_unstable_by_key(|r| (r.area(), r.x, r.y, r.w));
+            rects.dedup();
+            Ok(rects)
+        }
+    }
+}
+
+#[derive(Default)]
+struct Snapshot {
+    key: Option<(Instant, HWND, SnapRect)>,
+    rects: Vec<SnapRect>,
+    refresh_at: Option<Instant>,
+}
+
+fn lazy_provider(hwnd: HWND) -> bool {
+    let mut class = [0u16; 128];
+    let len = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
+    let name = String::from_utf16_lossy(&class[..len]);
+    name.starts_with("Chrome_WidgetWin") || name.starts_with("Qt") || name.starts_with("WeChat")
+}
+
+impl Snapshot {
+    fn load(
+        &mut self,
+        session: Instant,
+        hwnd: HWND,
+        outer: SnapRect,
+        query: impl FnOnce() -> Vec<SnapRect>,
+    ) {
+        let key = (session, hwnd, outer);
+        if self.key != Some(key) {
+            self.rects = query();
+            self.key = Some(key);
+            self.refresh_at =
+                lazy_provider(hwnd).then(|| Instant::now() + std::time::Duration::from_millis(150));
+        } else if self
+            .refresh_at
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.refresh_at = None;
+            let fresh = query();
+            if !fresh.is_empty() {
+                self.rects = fresh;
+            }
+        }
+    }
+    fn hits(&self, at: [i32; 2], regions: &mut Vec<SnapRect>) {
+        regions.extend(
+            self.rects
+                .iter()
+                .copied()
+                .filter(|r| r.contains(at[0], at[1])),
+        );
+    }
+}
+
+/// 部分旧应用只提供 MSAA。仅在 UIA 未给出控件边界时尝试，外部调用不进入渲染线程。
+fn accessible_hit(hwnd: HWND, at: [i32; 2], outer: SnapRect, regions: &mut Vec<SnapRect>) {
+    use windows::Win32::System::{Com::IDispatch, Variant::VARIANT};
+    use windows::Win32::UI::{
+        Accessibility::{AccessibleObjectFromWindow, IAccessible},
+        WindowsAndMessaging::OBJID_CLIENT,
+    };
+    use windows::core::Interface;
+    let mut raw = std::ptr::null_mut();
+    let start = Instant::now();
+    // SAFETY: 请求 IAccessible 接口，成功后由包装类型接管返回的引用。
+    unsafe {
+        if AccessibleObjectFromWindow(hwnd, OBJID_CLIENT.0 as u32, &IAccessible::IID, &mut raw)
+            .is_err()
+            || raw.is_null()
+        {
+            return;
+        }
+        let mut current = IAccessible::from_raw(raw);
+        for _ in 0..SEARCH_MAX_DEPTH {
+            if start.elapsed() >= std::time::Duration::from_millis(16) {
+                break;
+            }
+            let Ok(hit) = current.accHitTest(at[0], at[1]) else {
+                break;
+            };
+            let next = IDispatch::try_from(&hit)
+                .and_then(|v| v.cast::<IAccessible>())
+                .ok();
+            let id = if next.is_some() {
+                0
+            } else if let Ok(id) = i32::try_from(&hit) {
+                id
+            } else {
+                break;
+            };
+            let element = next.as_ref().unwrap_or(&current);
+            let mut r = SnapRect {
+                x: 0,
+                y: 0,
+                w: 0,
+                h: 0,
+            };
+            if element
+                .accLocation(&mut r.x, &mut r.y, &mut r.w, &mut r.h, &VARIANT::from(id))
+                .is_ok()
+                && r.w >= 2
+                && r.h >= 2
+                && r.x.checked_add(r.w).is_some()
+                && r.y.checked_add(r.h).is_some()
+                && let Some(r) = r.intersect(outer)
+                && r.contains(at[0], at[1])
+            {
+                regions.push(r);
+            }
+            let Some(child) = next else {
+                break;
+            };
+            if child == current {
+                break;
+            }
+            current = child;
+        }
+    }
+}
+
+fn ordered(mut regions: Vec<SnapRect>) -> Vec<SnapRect> {
+    regions.sort_by_key(|r| r.area());
+    regions.dedup();
+    // 交错窗口形成的局部重叠不属于父子层级，滚轮只向外扩展。
+    let mut last: Option<SnapRect> = None;
+    regions.retain(|r| {
+        if last.is_some_and(|inner| inner.intersect(*r) != Some(inner)) {
+            return false;
+        }
+        last = Some(*r);
+        true
+    });
+    regions
+}
+
+fn regions_at(
+    controls: Option<&Controls>,
+    snapshot: &mut Snapshot,
+    session: Instant,
+    at: [i32; 2],
+) -> Vec<SnapRect> {
+    let point = POINT { x: at[0], y: at[1] };
+    let Some((hwnd, window)) = window_at(point) else {
+        return vec![];
+    };
+    hit_window(controls, snapshot, session, hwnd, window, at)
+}
+
+fn hit_window(
+    controls: Option<&Controls>,
+    snapshot: &mut Snapshot,
+    session: Instant,
+    hwnd: HWND,
+    window: SnapRect,
+    at: [i32; 2],
+) -> Vec<SnapRect> {
+    let point = POINT { x: at[0], y: at[1] };
+    let mut regions = vec![window];
+    native_children(hwnd, window, point, &mut regions);
+    snapshot.load(session, hwnd, window, || {
+        controls
+            .and_then(|c| c.rectangles(hwnd, window).ok())
+            .unwrap_or_default()
+    });
+    snapshot.hits(at, &mut regions);
+    if snapshot.rects.is_empty() && controls.is_some() {
+        accessible_hit(hwnd, at, window, &mut regions);
+    }
+    ordered(regions)
+}
+
+#[cfg(test)]
+mod probe;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> SnapRect {
+        SnapRect { x, y, w, h }
+    }
+
+    #[test]
+    fn uia_cache_request_is_valid_without_accessing_the_desktop() {
+        std::thread::spawn(|| {
+            unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
+            let initialized = Controls::new().is_some();
+            unsafe { CoUninitialize() };
+            assert!(initialized);
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn nested_controls_and_siblings_without_parent_bounds() {
+        let window = rect(0, 0, 800, 600);
+        let panel = rect(100, 100, 650, 400);
+        let button = rect(400, 250, 120, 32);
+        let snapshot = Snapshot {
+            rects: vec![panel, rect(0, 0, 30, 80), button, rect(101, 240, 290, 60)],
+            ..Default::default()
+        };
+        let mut hits = vec![window, panel];
+        snapshot.hits([408, 264], &mut hits);
+        assert_eq!(ordered(hits), [button, panel, window]);
+    }
+
+    #[test]
+    fn clipped_siblings_respect_half_open_edges() {
+        let outer = rect(-100, 0, 400, 200);
+        let clipped = rect(220, 100, 160, 60).intersect(outer).unwrap();
+        assert_eq!(clipped, rect(220, 100, 80, 60));
+        assert!(clipped.contains(290, 120));
+        assert!(!rect(210, 100, 80, 32).contains(290, 120));
+    }
+
+    #[test]
+    fn delayed_elements_refresh_once_without_discarding_previous_geometry_on_error() {
+        let t = Instant::now();
+        let hwnd = HWND::default();
+        let outer = rect(0, 0, 800, 600);
+        let mut snapshot = Snapshot::default();
+        snapshot.load(t, hwnd, outer, || vec![outer]);
+        snapshot.refresh_at = Some(t);
+        snapshot.load(t, hwnd, outer, || vec![rect(5, 5, 30, 30)]);
+        snapshot.load(t, hwnd, outer, || panic!("不应轮询 UIA"));
+        assert_eq!(snapshot.rects, [rect(5, 5, 30, 30)]);
+        snapshot.refresh_at = Some(t);
+        snapshot.load(t, hwnd, outer, Vec::new);
+        assert_eq!(snapshot.rects.len(), 1);
+    }
+
+    #[test]
+    fn frozen_geometry_expires_on_new_capture_or_window_move() {
+        let mut snap = Snapshot::default();
+        let t = Instant::now();
+        let hwnd = HWND::default();
+        let outer = rect(0, 0, 800, 600);
+        snap.load(t, hwnd, outer, || vec![outer]);
+        snap.load(t, hwnd, outer, || panic!("重复查询"));
+        snap.load(t, hwnd, rect(2, 0, 800, 600), Vec::new);
+        assert!(snap.rects.is_empty());
+        snap.load(
+            t + std::time::Duration::from_secs(1),
+            hwnd,
+            rect(2, 0, 800, 600),
+            || vec![outer],
+        );
+        assert_eq!(snap.rects, [outer]);
+    }
+}

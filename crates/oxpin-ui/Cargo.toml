@@ -1,0 +1,23 @@
+[package]
+name = "oxpin-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+offscreen = ["gpui-kit/test-support"]
+
+[dependencies]
+async-channel = "2.5.0"
+raw-window-handle = "0.6.2"
+gpui-kit = "=1.2.0"
+image = { version = "0.25", default-features = false }
+oxpin-ocr = { path = "../oxpin-ocr" }
+oxpin-annotate = { version = "0.1.0", path = "../oxpin-annotate" }
+oxpin-capture = { version = "0.1.0", path = "../oxpin-capture" }
+oxpin-config = { version = "0.1.0", path = "../oxpin-config" }
+
+[dev-dependencies]
+oxpin-system = { path = "../oxpin-system" }

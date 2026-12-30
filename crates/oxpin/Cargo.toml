@@ -1,0 +1,22 @@
+[package]
+name = "oxpin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.104"
+async-channel = "2.5.0"
+arboard = "3.6.1"
+dirs = "7.0.0"
+global-hotkey = "0.8.0"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+muda = "0.21.2"
+oxpin-annotate = { version = "0.1.0", path = "../oxpin-annotate" }
+oxpin-capture = { version = "0.1.0", path = "../oxpin-capture" }
+oxpin-config = { version = "0.1.0", path = "../oxpin-config" }
+oxpin-storage = { version = "0.1.0", path = "../oxpin-storage" }
+oxpin-system = { version = "0.1.0", path = "../oxpin-system" }
+oxpin-ui = { version = "0.1.0", path = "../oxpin-ui" }

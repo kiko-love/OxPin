@@ -1,0 +1,138 @@
+//! 系统资源和 GPUI Kit 共用主线程消息泵，UIA 与截图处理运行在独立线程。
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod controller;
+
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, RwLock, mpsc};
+use std::time::Instant;
+
+use anyhow::Context as _;
+use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
+use muda::MenuEvent;
+use oxpin_ui::{SettingsDeps, UiEvent};
+
+static HOTKEY_ID: AtomicU32 = AtomicU32::new(0);
+
+fn main() -> anyhow::Result<()> {
+    let (mut config, _) = oxpin_config::load_or_default();
+    let db_path = dirs::data_local_dir()
+        .context("无法定位本地数据目录")?
+        .join("OxPin")
+        .join("oxpin.db");
+    let storage = oxpin_storage::Storage::open(&db_path).context("打开本地存储失败")?;
+    let (events, inbox) = async_channel::unbounded();
+    let (controller, rx) = mpsc::channel();
+    let (snap_tx, snap_rx) = async_channel::bounded(1);
+    let ui = events.clone();
+    oxpin_system::RegionDetector::spawn_picker(
+        move || snap_rx.recv_blocking().ok(),
+        move |session, at, regions, retry| {
+            let regions = regions
+                .into_iter()
+                .map(|s| oxpin_ui::SnapRect {
+                    x: s.x,
+                    y: s.y,
+                    w: s.w,
+                    h: s.h,
+                })
+                .collect();
+            ui.try_send(UiEvent::Snap {
+                retry,
+                session,
+                at,
+                regions,
+            })
+            .is_ok()
+        },
+    );
+
+    let requested = config.hotkey_capture.clone();
+    let mut warning = None;
+    let hotkey = oxpin_system::HotkeyManager::new(&requested).or_else(|err| {
+        for fallback in ["Ctrl+Alt+O", "Ctrl+Shift+F11", "Alt+Shift+F10"] {
+            if let Ok(manager) = oxpin_system::HotkeyManager::new(fallback) {
+                config.hotkey_capture = fallback.into();
+                warning = Some(format!(
+                    "{requested} 无法注册，当前使用 {fallback}。可在「截图」中更换。"
+                ));
+                return Ok(manager);
+            }
+        }
+        Err(err)
+    })?;
+    if let Some(key) = hotkey.capture() {
+        HOTKEY_ID.store(key.id(), Ordering::Release);
+    }
+    // 仅在可用时注册识字热键。注册失败不影响常规截图，设置页仍保留按钮。
+    const OCR_KEY: &str = "Ctrl+Alt+T";
+    let text_hotkey = oxpin_system::HotkeyManager::new(OCR_KEY).ok();
+    let text_id = text_hotkey
+        .as_ref()
+        .and_then(|manager| manager.capture())
+        .map(|key| key.id());
+    let hotkey = RefCell::new(hotkey);
+    let ui = events.clone();
+    GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
+        if ev.state() != HotKeyState::Pressed {
+            return;
+        }
+        if Some(ev.id()) == text_id {
+            let _ = ui.try_send(UiEvent::CaptureText(Instant::now()));
+        } else if ev.id() == HOTKEY_ID.load(Ordering::Acquire) {
+            let _ = ui.try_send(UiEvent::Capture(Instant::now()));
+        }
+    }));
+    let ui = events.clone();
+    MenuEvent::set_event_handler(Some(move |ev: MenuEvent| {
+        let command = match ev.id().as_ref() {
+            "capture" => UiEvent::Capture(Instant::now()),
+            "settings" => UiEvent::OpenSettings,
+            "quit" => UiEvent::Quit,
+            _ => return,
+        };
+        let _ = ui.try_send(command);
+    }));
+    let _tray = oxpin_system::Tray::new("OxPin").context("创建托盘失败")?;
+    let config = Arc::new(RwLock::new(config));
+    let deps = SettingsDeps {
+        text_hotkey: text_id.map(|_| OCR_KEY),
+        register: Box::new(move |spec| {
+            let key = hotkey
+                .borrow_mut()
+                .set_capture(spec)
+                .map_err(|err| err.to_string())?;
+            HOTKEY_ID.store(key.id(), Ordering::Release);
+            Ok(())
+        }),
+        autostart_enabled: || oxpin_system::autostart_enabled().map_err(|err| err.to_string()),
+        autostart_set: |on| oxpin_system::set_autostart(on).map_err(|err| err.to_string()),
+    };
+    if let Some(warning) = warning {
+        let _ = events.try_send(UiEvent::Error(warning));
+    } else if std::env::args().any(|arg| arg == "--settings") {
+        let _ = events.try_send(UiEvent::OpenSettings);
+    }
+    let shared = config.clone();
+    let ui = events.clone();
+    let prefetch = snap_tx.clone();
+    std::thread::spawn(move || controller::run(rx, shared, storage, ui, prefetch));
+    let tx = controller.clone();
+    oxpin_ui::run(
+        config,
+        deps,
+        oxpin_ui::UiChannels {
+            inbox,
+            events,
+            snap_tx,
+            capture: Box::new(move |start| {
+                tx.send(controller::ControllerMsg::Capture(start)).is_ok()
+            }),
+            finish: Arc::new(move |selection| {
+                let _ = controller.send(controller::ControllerMsg::Overlay(selection));
+            }),
+            place_overlay: oxpin_system::window_topmost::place_overlay,
+        },
+    );
+    Ok(())
+}

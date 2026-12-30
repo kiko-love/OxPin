@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+jiff = "1.1.1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

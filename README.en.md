@@ -1,0 +1,69 @@
+# ![OxPin highlighting a mountain cabin in a travel journal](docs/images/hero.webp)
+
+<div align="center">
+
+**Screenshot capture, annotation and on-device OCR for Windows**
+
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#build-from-source)
+[![Rust](https://img.shields.io/badge/Rust-2024-B7410E?style=flat-square)](rust-toolchain.toml)
+[![GPUI Kit](https://img.shields.io/badge/GPUI_Kit-1.2.0-52525B?style=flat-square)](https://crates.io/crates/gpui-kit/1.2.0)
+[![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?style=flat-square)](LICENSE)
+
+[简体中文](README.md) · English
+
+[Quick start](#quick-start) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md) · [Contribute](CONTRIBUTING.md)
+
+</div>
+
+Press <kbd>F1</kbd>, select a control or drag a region, draw an arrow and double-click to copy. To copy text directly, press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> and select a region.
+
+## Quick start
+
+### Capture a single chart
+
+Hover over a chart and check the blue outline. Scroll up to expand the selection to a container or the whole window. Scroll down to narrow it, then click to confirm. Drag to select custom-drawn controls that don't expose accessibility information. The preview keeps the original brightness across the screen.
+
+![The selection follows the page views chart, leaving the adjacent traffic sources out](docs/images/snap.webp)
+
+### Point out a deadline
+
+Highlight a task, draw a box around the deadline and add an arrow. Adjust the color and stroke width in the toolbar. Press `Ctrl+Z` to undo. Double-click the selection or press `Ctrl+C` to copy. `Enter` saves a PNG and also copies it by default.
+
+![A highlighted task and a red arrow pointing to a deadline on a dark project board](docs/images/markup.webp)
+
+### Copy event details from a ticket
+
+Press `E` over a control or after selecting a region to review the recognized text. Copy a few lines or press `Ctrl+Enter` to copy everything. Press `Esc` to return to the selection and again to cancel. Use `Ctrl+Shift+C` during capture to skip the review step.
+
+![A workshop ticket beside the editable text recognized by Windows OCR](docs/images/ocr.webp)
+
+OCR uses the original, unannotated selection. Screenshots and recognition stay on your device. The system clipboard and synced folders may retain copies. See [Privacy](PRIVACY.md) for storage locations and removal.
+
+### Customize the shortcuts and theme
+
+Open settings (设置) from the tray to select a light, dark or system theme. If `F1` is taken, OxPin tries alternatives such as `Ctrl+Alt+O`. Check the 截图 page for the active shortcut, capture delay and a button to start OCR when its global shortcut is unavailable.
+
+![Capture preferences in dark mode and general settings in light mode](docs/images/themes.webp)
+
+<sub>The example pages, data and ticket are fictional. The landscape is AI-generated. OxPin rendered the selection, annotations, toolbar and settings offscreen. Windows OCR read the ticket.</sub>
+
+> [!NOTE]
+> The current build targets Windows x64, uses a Simplified Chinese interface and captures the primary display only. Windows OCR needs an installed recognition language. Check small text, numbers and icons before sharing.
+
+## Build from source
+
+OxPin targets Windows x64. Install [Rustup](https://rustup.rs/) with the MSVC toolchain, [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with Desktop development with C++ and the Windows SDK, and [CMake](https://cmake.org/download/) on your PATH. Run this in PowerShell at the repository root.
+
+```powershell
+cargo run --release --locked -p oxpin -- --settings
+```
+
+Rustup uses the version in [rust-toolchain.toml](rust-toolchain.toml). Run `.\target\release\oxpin.exe` without arguments to start in the system tray. Right-click the tray icon to open settings (设置) or quit (退出).
+
+Saved images go to the OxPin folder in Pictures by default. You can change the location on the 保存 page.
+
+## Project
+
+[Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](SECURITY.md)
+
+Copyright © 2026 OxPin contributors. Licensed under the [GNU Affero General Public License, version 3 or later](LICENSE). Keep applicable notices and provide corresponding source as required by the license. See [third-party notices](THIRD-PARTY-NOTICES.txt) for dependencies and icons.

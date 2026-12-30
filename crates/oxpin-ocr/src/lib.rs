@@ -1,0 +1,178 @@
+//! 离线文字识别。只接受用户选区，不读取桌面，不上传图片。
+use image::{GrayImage, imageops};
+use windows::{
+    Globalization::Language,
+    Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap},
+    Media::Ocr::OcrEngine,
+    Storage::Streams::DataWriter,
+    Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
+    core::HSTRING,
+};
+
+struct Apartment;
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        // SAFETY: 仅在当前线程成功初始化 WinRT 后创建，最后一个 WinRT 对象已释放。
+        unsafe { RoUninitialize() };
+    }
+}
+
+fn engine() -> windows::core::Result<OcrEngine> {
+    // 优先使用支持中英混排的中文引擎，再尝试用户已安装的识别语言。
+    for tag in ["zh-Hans-CN", "zh-Hant-TW"] {
+        if let Ok(lang) = Language::CreateLanguage(&HSTRING::from(tag))
+            && OcrEngine::IsLanguageSupported(&lang).unwrap_or(false)
+            && let Ok(engine) = OcrEngine::TryCreateFromLanguage(&lang)
+        {
+            return Ok(engine);
+        }
+    }
+    OcrEngine::TryCreateFromUserProfileLanguages().or_else(|_| {
+        let language = OcrEngine::AvailableRecognizerLanguages()?.GetAt(0)?;
+        OcrEngine::TryCreateFromLanguage(&language)
+    })
+}
+
+fn normalize(text: &str) -> String {
+    let cjk = |ch: char| matches!(ch,'\u{3400}'..='\u{9fff}'|'\u{3000}'..='\u{303f}'|'\u{ff01}'..='\u{ff60}');
+    let mut chars = text.trim().chars().peekable();
+    let mut result = String::new();
+    let mut prev = None;
+    while let Some(ch) = chars.next() {
+        if ch == ' ' && prev.is_some_and(cjk) && chars.peek().copied().is_some_and(cjk) {
+            continue;
+        }
+        result.push(ch);
+        prev = Some(ch);
+    }
+    result
+}
+
+fn prepare(rgba: &[u8], width: u32, height: u32, max: u32) -> Result<GrayImage, String> {
+    if width == 0
+        || height == 0
+        || (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|v| v.checked_mul(4))
+            != Some(rgba.len())
+    {
+        return Err("无效的选区图像".into());
+    }
+    let mut bytes: Vec<u8> = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&[r, g, b, _]| ((77 * r as u32 + 150 * g as u32 + 29 * b as u32) >> 8) as u8)
+        .collect();
+    // 有深色背景的应用先反相。只处理 OCR 副本，原图和标注不变。
+    if bytes.iter().step_by(16).map(|v| *v as u64).sum::<u64>()
+        < (bytes.len().div_ceil(16) as u64) * 110
+    {
+        for v in &mut bytes {
+            *v = 255 - *v;
+        }
+    }
+    let src = GrayImage::from_raw(width, height, bytes).ok_or("选区尺寸无效")?;
+    let factor = (max as f32 / width.max(height) as f32).min(if height < 700 && width <= 1800 {
+        2.
+    } else {
+        1.
+    });
+    if factor == 1. {
+        return Ok(src);
+    }
+    let size = |v: u32| ((v as f32 * factor).round() as u32).clamp(1, max);
+    Ok(imageops::resize(
+        &src,
+        size(width),
+        size(height),
+        imageops::FilterType::Triangle,
+    ))
+}
+
+fn read_lines(engine: &OcrEngine, image: &GrayImage) -> windows::core::Result<String> {
+    let writer = DataWriter::new()?;
+    writer.WriteBytes(image.as_raw())?;
+    let bitmap = SoftwareBitmap::CreateCopyFromBuffer(
+        &writer.DetachBuffer()?,
+        BitmapPixelFormat::Gray8,
+        image.width() as i32,
+        image.height() as i32,
+    )?;
+    let result = engine.RecognizeAsync(&bitmap)?.join()?;
+    let lines = result.Lines()?;
+    let mut output = Vec::new();
+    for index in 0..lines.Size()? {
+        let line = normalize(&lines.GetAt(index)?.Text()?.to_string_lossy());
+        if !line.is_empty() {
+            output.push(line);
+        }
+    }
+    Ok(output.join("\n"))
+}
+
+/// 在后台工作线程同步调用。任何失败都保留原选区和剪贴板。
+pub fn recognize(rgba: &[u8], width: u32, height: u32) -> Result<String, String> {
+    // SAFETY: WinRT 初始化与清理都在本工作线程完成。
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
+        .map_err(|e| format!("初始化 Windows OCR 失败 · {e}"))?;
+    let _guard = Apartment;
+    let engine =
+        engine().map_err(|_| "未找到 OCR 语言包，请在 Windows 语言设置中安装文字识别。")?;
+    let max = OcrEngine::MaxImageDimension().map_err(|e| e.to_string())?;
+    let image = prepare(rgba, width, height, max)?;
+    let text = read_lines(&engine, &image).map_err(|e| format!("识别失败 · {e}"))?;
+    if text.is_empty() {
+        return Err("没有识别到文字，请重新选择清晰的文字区域。".into());
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_chinese_keep_word_spacing() {
+        assert_eq!(
+            normalize(" 你 好 ， 世 界！ Hello world "),
+            "你好，世界！ Hello world"
+        );
+        assert_eq!(normalize("A  B 123"), "A  B 123");
+    }
+
+    #[test]
+    fn checks_dimensions_and_handles_inverted_images() {
+        assert!(prepare(&[], 0, 0, 128).is_err());
+        assert!(prepare(&[0; 4], 10, 10, 128).is_err());
+        let gray = prepare(&[0, 0, 0, 255].repeat(60 * 12), 60, 12, 100).unwrap();
+        assert_eq!(gray.dimensions(), (100, 20));
+        assert!(gray.as_raw().iter().all(|&p| p == 255));
+    }
+
+    #[test]
+    #[ignore = "需要 Windows 简体中文识别包和 OxPin 离屏设置页"]
+    fn windows_recognizes_kit_page() {
+        let path = std::path::PathBuf::from(std::env::var_os("OXPIN_PREVIEW_DIR").unwrap());
+        for name in ["settings.png", "settings-dark.png"] {
+            let img = image::open(path.join(name)).unwrap().to_rgba8();
+            let clock = std::time::Instant::now();
+            let text = recognize(img.as_raw(), img.width(), img.height()).unwrap();
+            let matches = [
+                "快速截图",
+                "开机自启",
+                "保存后自动复制",
+                "恢复默认",
+                "开始截图",
+            ]
+            .iter()
+            .filter(|s| text.contains(**s))
+            .count();
+            eprintln!(
+                "{name} OCR time={}ms hits={matches}/5",
+                clock.elapsed().as_millis()
+            );
+            assert!(matches >= 3, "设置页匹配过少");
+        }
+    }
+}

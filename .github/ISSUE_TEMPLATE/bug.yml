@@ -1,0 +1,32 @@
+name: 缺陷报告 · Bug report
+description: 提供复现步骤和实际结果。安全问题请遵循 SECURITY.md。
+body:
+  - type: markdown
+    attributes:
+      value: 请勿附上私人截图、聊天记录、完整文件路径或未经清理的日志。
+  - type: input
+    id: version
+    attributes:
+      label: OxPin 版本或提交号
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows 版本、主屏分辨率和缩放比例
+      placeholder: Windows 11，2560 × 1440，125%
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最小复现步骤
+      description: 请注明操作顺序、快捷键和目标应用类型。识字问题请补充语言包。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期结果与实际结果
+    validations:
+      required: true

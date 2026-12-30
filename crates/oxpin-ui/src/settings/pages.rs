@@ -1,0 +1,344 @@
+use super::*;
+
+fn row(title: &'static str, hint: &'static str, control: impl IntoElement, cx: &App) -> Div {
+    h_flex()
+        .w_full()
+        .gap_4()
+        .justify_between()
+        .child(
+            v_flex()
+                .flex_1()
+                .gap_1()
+                .child(div().font_medium().child(title))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(hint),
+                ),
+        )
+        .child(control)
+}
+
+impl SettingsWindow {
+    fn item<E: IntoElement>(
+        cx: &Context<Self>,
+        keywords: &'static [&'static str],
+        render: impl Fn(&Self, &Context<Self>) -> E + 'static,
+    ) -> SettingItem {
+        let view = cx.weak_entity();
+        SettingItem::render(move |_, _, cx| {
+            view.update(cx, |this, cx| render(this, cx).into_any_element())
+                .unwrap_or_else(|_| div().into_any_element())
+        })
+        .keywords(keywords.iter().copied())
+    }
+
+    pub(super) fn pages(cx: &Context<Self>) -> [SettingPage; 5] {
+        let quick = Self::item(
+            cx,
+            &["快速截图", "快捷键", "开始截图"],
+            |this, cx| {
+                let events = this.events.clone();
+                let icon = h_flex()
+                    .justify_center()
+                    .size(px(46.))
+                    .rounded_lg()
+                    .bg(cx.theme().sidebar_accent)
+                    .text_color(cx.theme().sidebar_accent_foreground)
+                    .child(Icon::new(Glyph::ScanLine).size(px(25.)));
+                let detail = v_flex()
+                    .flex_1()
+                    .gap_1()
+                    .child(div().font_semibold().child("截取屏幕"))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(Kbd::label(this.cfg().hotkey_capture))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child("随时框选并标注"),
+                            ),
+                    );
+                let capture = Button::new("capture-now")
+                    .primary()
+                    .icon(Icon::new(Glyph::Camera))
+                    .label("开始截图")
+                    .on_click(move |_, _, _| {
+                        let _ = events.try_send(UiEvent::Capture(Instant::now()));
+                    });
+                h_flex()
+                    .gap_3()
+                    .w_full()
+                    .child(icon)
+                    .child(detail)
+                    .child(capture)
+            },
+        );
+        let startup = Self::item(cx, &["开机自启", "登录", "启动"], |this, cx| {
+            let toggle = Switch::new("startup")
+                .accessibility_label("开机自启")
+                .checked(this.autostart)
+                .on_change(cx.listener(|this, on: &bool, w, cx| {
+                    this.change(w, cx, |cfg| cfg.run_after_boot = *on);
+                }));
+            row("开机自启", "登录 Windows 后在系统托盘中运行", toggle, cx)
+        });
+        let copy = Self::item(cx, &["剪贴板", "保存后自动复制"], |this, cx| {
+            let toggle = Switch::new("auto-copy")
+                .accessibility_label("保存后自动复制")
+                .checked(this.cfg().auto_copy_clipboard)
+                .on_change(cx.listener(|this, on: &bool, w, cx| {
+                    this.change(w, cx, |cfg| cfg.auto_copy_clipboard = *on);
+                }));
+            row("保存后自动复制", "同时将保存的图片复制到剪贴板", toggle, cx)
+        });
+        let reset = Self::item(cx, &["重置", "恢复默认设置"], |_, cx| {
+            let button = Button::new("reset")
+                .label("恢复默认")
+                .icon(Icon::new(Glyph::RotateCcw))
+                .on_click(cx.listener(|_, _, window, cx| {
+                    let view = cx.weak_entity();
+                    window.open_alert_dialog(cx, move |dialog, _, _| {
+                        let view = view.clone();
+                        let hint =
+                            "将重置热键、外观和保存偏好，并关闭开机自启。已保存的图片不会被删除。";
+                        dialog
+                            .confirm()
+                            .centered()
+                            .title("恢复所有默认设置？")
+                            .description(hint)
+                            .ok_text("恢复默认")
+                            .cancel_text("取消")
+                            .on_ok(move |_, w, cx| {
+                                view.update(cx, |this, cx| this.reset(w, cx))
+                                    .unwrap_or(false)
+                            })
+                    });
+                }));
+            row("恢复默认设置", "保留已保存的图片和截图历史", button, cx)
+        });
+        let system = SettingPage::new("系统")
+            .icon(Glyph::Settings2)
+            .group(SettingGroup::new().title("快速截图").item(quick))
+            .group(SettingGroup::new().title("常规").item(startup).item(copy))
+            .group(SettingGroup::new().title("重置").item(reset));
+
+        let capture = SettingPage::new("截图")
+            .icon(Glyph::ScanLine)
+            .group(
+                SettingGroup::new()
+                    .title("快捷键与延迟")
+                    .item(Self::item(
+                        cx,
+                        &["截图快捷键", "热键", "录制"],
+                        |this, cx| {
+                            let label = if this.recording {
+                                "按下组合键…".to_owned()
+                            } else {
+                                this.cfg().hotkey_capture
+                            };
+                            row(
+                                "截图快捷键",
+                                "点击后按下新快捷键，Esc 取消",
+                                Button::new("record")
+                                    .icon(Icon::new(Glyph::Keyboard))
+                                    .label(label)
+                                    .selected(this.recording)
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        this.recording = true;
+                                        w.focus(&this.recorder, cx);
+                                        cx.notify();
+                                    })),
+                                cx,
+                            )
+                        },
+                    ))
+                    .item(Self::item(
+                        cx,
+                        &["OCR", "文字识别", "文字提取", "提取文字"],
+                        |this, cx| {
+                            let events = this.events.clone();
+                            let button = Button::new("ocr-now")
+                                .icon(Icon::new(Glyph::ScanText))
+                                .label("提取文字")
+                                .on_click(move |_, _, _| {
+                                    let _ = events.try_send(UiEvent::CaptureText(Instant::now()));
+                                });
+                            let hint = if this.deps.text_hotkey.is_some() {
+                                "框选后在本机识别，自动复制文字"
+                            } else {
+                                "热键已占用，点击按钮或在截图时按 E"
+                            };
+                            let control = h_flex()
+                                .gap_2()
+                                .children(this.deps.text_hotkey.map(Kbd::label))
+                                .child(button);
+                            row("截图识字", hint, control, cx)
+                        },
+                    ))
+                    .item(Self::item(cx, &["截图延迟", "定时"], |this, cx| {
+                        const DELAYS: [u32; 4] = [0, 100, 300, 1000];
+                        let delay = this.cfg().capture_delay_ms;
+                        let group = ButtonGroup::new("delays")
+                            .outline()
+                            .children(
+                                ["立即", "100 ms", "300 ms", "1 s"]
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(i, text)| {
+                                        Button::new(("delay", i))
+                                            .label(text)
+                                            .selected(delay == DELAYS[i])
+                                    }),
+                            )
+                            .on_click(cx.listener(|this, selected: &Vec<usize>, w, cx| {
+                                if let Some(&index) = selected.first() {
+                                    this.change(w, cx, |cfg| cfg.capture_delay_ms = DELAYS[index]);
+                                }
+                            }));
+                        row("截图延迟", "触发后等待再捕获画面", group, cx)
+                    })),
+            )
+            .group(
+                SettingGroup::new().title("操作速查").items(
+                    [
+                        ("切换控件和窗口", "滚轮 ↑ ↓"),
+                        ("撤销标注", "Ctrl + Z"),
+                        ("提取并编辑文字", "E"),
+                        ("识别并复制文字", "Ctrl + Shift + C"),
+                        ("复制选区", "Ctrl + C"),
+                        ("保存图片", "Enter"),
+                        ("取消截图", "Esc"),
+                    ]
+                    .map(|(name, key)| {
+                        SettingItem::render(move |_, _, _| {
+                            h_flex()
+                                .w_full()
+                                .justify_between()
+                                .child(name)
+                                .child(Kbd::label(key))
+                        })
+                        .keywords([name, key])
+                    }),
+                ),
+            );
+
+        let save = SettingPage::new("保存").icon(Glyph::FolderOpen).group(
+            SettingGroup::new()
+                .title("PNG 图片")
+                .item(Self::item(
+                    cx,
+                    &["保存目录", "路径", "文件夹"],
+                    |this, _| {
+                        v_flex()
+                            .gap_2()
+                            .child("保存目录")
+                            .child(Input::new(&this.dir))
+                    },
+                ))
+                .item(Self::item(
+                    cx,
+                    &["文件名模板", "预览", "时间"],
+                    |this, cx| {
+                        let preview =
+                            oxpin_config::render_filename(&this.template.read(cx).value());
+                        v_flex()
+                            .gap_2()
+                            .child("文件名模板")
+                            .child(Input::new(&this.template))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(format!("预览  {preview}.png")),
+                            )
+                    },
+                ))
+                .item(Self::item(
+                    cx,
+                    &[
+                        "应用保存设置",
+                        "保存目录",
+                        "文件名模板",
+                        "路径",
+                        "时间",
+                        "文件夹",
+                        "预览",
+                    ],
+                    |_, cx| {
+                        h_flex().justify_end().child(
+                            Button::new("apply")
+                                .primary()
+                                .label("应用保存设置")
+                                .on_click(cx.listener(|this, _, w, cx| this.save_paths(w, cx))),
+                        )
+                    },
+                )),
+        );
+
+        let appearance = SettingPage::new("外观").icon(Glyph::Palette).group(
+            SettingGroup::new().title("主题模式").item(Self::item(
+                cx,
+                &["外观", "主题", "跟随系统", "浅色", "深色"],
+                |this, cx| {
+                    let active = this.cfg().appearance;
+                    h_flex().gap_3().w_full().children(
+                        [
+                            (Appearance::System, Glyph::Monitor, "跟随系统"),
+                            (Appearance::Light, Glyph::Sun, "浅色"),
+                            (Appearance::Dark, Glyph::Moon, "深色"),
+                        ]
+                        .into_iter()
+                        .map(|(mode, icon, label)| {
+                            let button = Button::new(label);
+                            let button = if mode == active {
+                                button.primary()
+                            } else {
+                                button
+                            };
+                            button
+                                .flex_1()
+                                .h(px(64.))
+                                .label(label)
+                                .icon(Icon::new(icon))
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    this.change(w, cx, |cfg| cfg.appearance = mode);
+                                }))
+                        }),
+                    )
+                },
+            )),
+        );
+        let about = SettingPage::new("关于").icon(Glyph::Info).group(
+            SettingGroup::new().item(
+                SettingItem::render(|_, _, cx| {
+                    v_flex()
+                        .items_center()
+                        .py_8()
+                        .gap_3()
+                        .child(
+                            Icon::new(Glyph::ScanLine)
+                                .size(px(48.))
+                                .text_color(cx.theme().primary),
+                        )
+                        .child(div().text_2xl().font_semibold().child("OxPin"))
+                        .child("截图、标注与快速分享")
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(format!(
+                                    "版本 {}   ·   GPUI Kit 1.2.0",
+                                    env!("CARGO_PKG_VERSION")
+                                )),
+                        )
+                })
+                .keywords(["OxPin", "版本", "关于"]),
+            ),
+        );
+        [system, capture, save, appearance, about]
+    }
+}

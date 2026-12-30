@@ -1,0 +1,12 @@
+[package]
+name = "oxpin-storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+jiff.workspace = true
+rusqlite = { version = "0.41", features = ["bundled"] }
+thiserror = "2.0.21"
