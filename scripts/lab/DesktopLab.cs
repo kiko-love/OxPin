@@ -43,11 +43,17 @@ class DesktopLab {
         form.Shown+=delegate {form.Activate(); shown.Set();};
         Application.Run(form);
     }
-    static void Key(byte k,bool up){keybd_event(k,0,up?2:0,UIntPtr.Zero);}
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
+    static void Key(byte k,bool up){keybd_event(k,(byte)MapVirtualKey(k,0),up?2:0,UIntPtr.Zero);}
+    static void Checkpoint(string stage) {
+        if(name==null)return;
+        using(var image=Grab(50,40,720,505))image.Save("fixture-"+stage+".png",ImageFormat.Png);
+        Console.WriteLine("CHECK {0} visible={1} focused={2}",stage,Overlay(),IsApp(GetForegroundWindow()));
+    }
     static void Press(byte key,bool ctrl){
-        if(ctrl)Key(17,false);
-        Key(key,false);Key(key,true);
-        if(ctrl)Key(17,true);
+        if(ctrl){Key(17,false);Thread.Sleep(6);}
+        Key(key,false);Thread.Sleep(12);Key(key,true);
+        if(ctrl){Thread.Sleep(6);Key(17,true);}
     }
     static void Click(bool drag){
         if(drag){SetCursorPos(85,115);Thread.Sleep(30);}
@@ -129,6 +135,7 @@ class DesktopLab {
         double open=VisibleChange(timer,before,true);
         double move=-1,copy=-1,total=-1;
         int width=0,height=0,errors=-1;
+        if(index==0){Thread.Sleep(500);Checkpoint("open");}
         if(open>0){
             if(cancel){
                 Stopwatch close=Stopwatch.StartNew();
@@ -144,8 +151,10 @@ class DesktopLab {
                     move=VisibleChange(hover,first,false);
                     Thread.Sleep(220);
                 }
+                Thread.Sleep(85);
                 Click(drag);
                 Thread.Sleep(drag?65:135);
+                if(index==0)Checkpoint("select");
                 uint old=GetClipboardSequenceNumber();
                 Stopwatch latency=Stopwatch.StartNew();
                 Press(67,true);
@@ -163,9 +172,10 @@ class DesktopLab {
             }
         }
         Console.WriteLine("SAMPLE {0},{1},{2},{3},{4},{5},{6},{7},{8},{9}",name,index,mode,open,move,copy,total,width,height,errors);
+        if(index==0)Checkpoint("finish");
         if(open<0 || (!cancel && copy<0))Console.WriteLine("DIAG overlay={0} foreground={1} dib={2}",Overlay(),IsApp(GetForegroundWindow()),IsClipboardFormatAvailable(8));
         for(int i=0;i<3 && Overlay();i++){Press(27,false);Thread.Sleep(100);}
-        Thread.Sleep(290);
+        Thread.Sleep(450);
     }
     [STAThread] static int Main(string[] args) {
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" || Environment.GetEnvironmentVariable("LAB_RUNNER")!="github-hosted" ||
@@ -183,6 +193,7 @@ class DesktopLab {
         Focus();
         using(var img=Grab(97,130,8,8))if(img.GetPixel(1,1).ToArgb()!=Color.FromArgb(56,92,187).ToArgb())throw new Exception("Desktop pixel self-test failed");
         Console.WriteLine("app,index,mode,open,hover,copy,total,width,height,different");
+        Checkpoint("fixture");
         Measure(0,"drag");
         for(int i=1;i<=n;i++)Measure(i,"drag");
         for(int i=1;i<=Math.Max(2,n/2);i++)Measure(i,"snap");

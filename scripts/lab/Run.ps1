@@ -33,7 +33,7 @@ if (!$exe) {throw "Missing test binary"}
 "$App $((Get-Item $exe).VersionInfo.ProductVersion)"
 $env:OXPIN_METRICS = '1'
 $proc=Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe -Parent) -PassThru -WindowStyle Hidden -RedirectStandardError "$dir/$App.err"
-Start-Sleep -Seconds 6
+Start-Sleep -Seconds $(if ($App -eq 'PixPin'){24}else{6})
 if ($proc.HasExited) {Get-Content "$dir/$App.err" -Tail 12;throw "$App exited with $($proc.ExitCode)"}
 $results = & $hostPath $App $Rounds | ForEach-Object {Write-Host $_; $_}
 if ($App -eq 'OxPin') {Get-Content "$dir/$App.err" -Tail 32}
