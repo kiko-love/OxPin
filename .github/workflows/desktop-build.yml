@@ -1,0 +1,50 @@
+name: Desktop lab build
+on:
+  push:
+    branches: [bench/desktop-v020]
+    paths: ['crates/**', 'Cargo.*', '.github/workflows/desktop-build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build unmodified release profile
+        run: |
+          rustc -Vv
+          cargo build --release --locked -p oxpin
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path lab
+          Copy-Item target/release/oxpin.exe,LICENSE,THIRD-PARTY-NOTICES.txt lab
+          $env:GITHUB_SHA | Set-Content lab/commit.txt
+          git archive HEAD --format=zip --output=lab/source.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release
+          path: lab/
+          retention-days: 2
+          if-no-files-found: error
+      - name: Build native probes
+        run: |
+          $artifacts = cargo test --release --locked -p oxpin-capture -p oxpin-system -p oxpin-ui --features offscreen --lib --no-run --message-format json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path probes
+          foreach ($msg in $artifacts) {
+            $build = $msg | ConvertFrom-Json
+            if ($build.executable -and $build.profile.test) {
+              Copy-Item -LiteralPath $build.executable -Destination ("probes/" + $build.target.name + ".exe")
+            }
+          }
+          if (@(Get-ChildItem probes -Filter *.exe).Count -ne 3) { throw 'Missing native probes' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: probes
+          path: probes/
+          retention-days: 2
+          if-no-files-found: error
