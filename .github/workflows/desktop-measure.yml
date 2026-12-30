@@ -9,7 +9,7 @@ permissions:
 jobs:
   measure:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -36,23 +36,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $runId = 52769008883
+          $runId = 52772622971
           $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
-          if ($LASTEXITCODE -or $head -ne '807943089d4ebf332fb139ccbf747377500b712e') { throw 'Unexpected build revision' }
-          if ('${{ matrix.app }}' -ne 'Probes') {
-            gh run download $runId -n release -D lab/OxPin
-          } else {
-            for ($i = 0; $i -lt 40; $i++) {
-              $ready = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId/artifacts" --jq '.artifacts[]|select(.name=="probes").id'
-              if ($ready) { break }
-              Start-Sleep -Seconds 12
-            }
-            gh run download $runId -n probes -D probes
+          if ($LASTEXITCODE -or $head -ne 'cdaca3b58c2f154ba628b69595705008bcd0843e') { throw 'Unexpected build revision' }
+          $isProbe = '${{ matrix.app }}' -eq 'Probes'
+          $artifact = if ($isProbe) { 'probes' } else { 'release' }
+          $out = if ($isProbe) { 'probes' } else { 'lab/OxPin' }
+          for ($i = 0; $i -lt 50; $i++) {
+            $ready = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId/artifacts" --jq '.artifacts[].name'
+            if ($ready -contains $artifact) { break }
+            Start-Sleep -Seconds 15
           }
+          gh run download $runId -n $artifact -D $out
       - name: Isolated Windows UI
         env:
           LAB_RUNNER: ${{ runner.environment }}
-        run: ./scripts/lab/Run.ps1 -App ${{ matrix.app }} -Rounds 12
+        run: ./scripts/lab/Run.ps1 -App ${{ matrix.app }} -Rounds 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: failure()
         with:

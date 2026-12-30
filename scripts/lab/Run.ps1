@@ -97,5 +97,6 @@ $samples = @($results | Where-Object {$_ -like 'SAMPLE *'} | ForEach-Object {$_.
 foreach ($tool in $tools) {
     $good = @($samples | Where-Object { $_.app -eq $tool -and $_.mode -eq 'drag' -and [int]$_.index -gt 0 -and [int]$_.different -eq 0 })
     "$tool pixel-exact drags $($good.Count) / $Rounds"
+    if ($tool -eq 'OxPin' -and ($good.Count -ne $Rounds -or ($good | Where-Object { [int]$_.width -ne 551 -or [int]$_.height -ne 341 }))) {throw 'OxPin drag size or color regression'}
     if (!$good.Count) {throw "No matching clipboard samples for $tool"}
 }

@@ -146,7 +146,8 @@ class DesktopLab {
         Focus();
         bool drag=mode=="drag";
         bool cancel=mode=="cancel";
-        int bx=drag?85:430,by=drag?115:140,bw=drag?550:170,bh=drag?340:80;
+        bool stationary=mode=="stationary";
+        int bx=drag?85:(stationary?130:430),by=drag?115:140,bw=drag?550:170,bh=drag?340:80;
         int[] expected, inclusive;
         using(var golden=Grab(bx,by,bw+1,bh+1))inclusive=Pixels(golden);
         using(var golden=Grab(bx,by,bw,bh))expected=Pixels(golden);
@@ -163,15 +164,19 @@ class DesktopLab {
                 while(Overlay() && close.ElapsedMilliseconds<1500)Thread.Sleep(2);
                 if(!Overlay())total=Time(close);
             }else{
-                if(!drag){
+                if(!drag && !stationary){
                     Thread.Sleep(170);
+                    // Approach the second button in small steps, then cross its left edge.
+                    // Teleporting to the exact same point repeatedly confounds some tools.
+                    for(int p=1;p<=6;p++){SetCursorPos(210+35*p,178+p);Thread.Sleep(18);}
+                    Thread.Sleep(100);
                     int[] first=View();
                     Stopwatch hover=Stopwatch.StartNew();
-                    SetCursorPos(502,182);
+                    for(int p=1;p<=4;p++){SetCursorPos(420+20*p+index%5,184-p);Thread.Sleep(11);}
                     move=VisibleChange(hover,first,false);
                     Thread.Sleep(220);
                 }
-                Thread.Sleep(85);
+                Thread.Sleep(stationary?32:85);
                 Click(drag);
                 Thread.Sleep(drag?65:135);
                 if(index==0)Checkpoint("select");
@@ -220,7 +225,7 @@ class DesktopLab {
         if(timeBeginPeriod(1)!=0)throw new Exception("Timer unavailable");
         try {
             foreach(string app in tools){name=app;Measure(0,"drag");}
-            foreach(string mode in new[]{"drag","snap","cancel"}){
+            foreach(string mode in new[]{"drag","snap","stationary","cancel"}){
                 int rounds=mode=="drag"?n:(mode=="snap"?Math.Max(3,n/2):Math.Max(2,n/4));
                 for(int i=1;i<=rounds;i++)
                     for(int j=0;j<tools.Length;j++){
