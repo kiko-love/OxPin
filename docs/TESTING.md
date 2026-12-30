@@ -38,7 +38,7 @@ $env:OXPIN_PREVIEW_DIR = Join-Path $PWD 'target\preview'
 cargo test --locked --release -p oxpin --bin oxpin synthetic_export -- --ignored --nocapture
 cargo test --locked --release -p oxpin-capture -p oxpin-system --lib synthetic_ -- --ignored --test-threads=1 --nocapture
 cargo test --locked --release -p oxpin-ui --features offscreen --lib synthetic_first_frame -- --ignored --nocapture
-cargo test --locked --release -p oxpin-ocr --lib -- --ignored --test-threads=1 --nocapture
+cargo test --locked --release -p oxpin-ocr --lib tests:: -- --ignored --test-threads=1 --nocapture
 Remove-Item Env:OXPIN_PREVIEW_DIR
 ```
 
@@ -66,6 +66,17 @@ Remove-Item Env:OXPIN_PROBE_PID
 ```
 
 `first-request` 包含首次收集边界的开销。`median` 和 `p95` 是已确定窗口后的按点查询时间。以另一次 UIA 查询的控件中心作参考，`leaf` 表示默认首选命中数，`exact` 表示候选中能找到对应边界的次数。两次查询依赖同一辅助功能提供者，无法反映未暴露的控件或用户实际意图。
+
+## 隔离桌面对照测试
+
+`bench/desktop-v020` 上的专用工作流只允许在本仓库的 GitHub 托管 Windows 虚拟机中执行。不要在个人桌面运行测试助手。测试生成一份 WinForms 清单、一个仅含虚构文件的资源管理器目录和一个本地网页。Chrome 和资源管理器的控件命中率只对系统暴露的控件计算。原生按钮、输入框和静态标签优先使用 HWND 边界，其余控件继续从 UIA 获取候选。
+
+同机对照使用已校验的官方 Windows 便携包，轮换应用顺序。为避免快捷键冲突，虚拟机中 OxPin 使用 `F9`，PixPin 使用 `Ctrl+1`，Snipaste 使用 `F1`。每款工具独立预热一次。每行 `SAMPLE` 依次记录应用、轮次、操作、可见响应、移入响应、复制响应、总时间、宽、高和不同像素数。所有时间单位均为毫秒。
+
+- 可见响应从最后一个热键按下起算，终点是检测到目标进程的大窗口，且测试区域出现足够多变化的像素并保留蓝色色块。受虚拟机桌面合成和屏幕轮询影响。
+- 复制响应从双击的第二次按下开始，直到观察到新的剪贴板序号并读到可解码图片。拖选总时间从热键到读到图片，包括固定的移动、按下和等待时间。取消行的总时间仅代表右键到覆盖层消失。
+- 鼠标从 (85, 115) 拖到 (635, 455)，包含终点时应为 551 × 341。测试助手也记录旧版不含终点的 550 × 340 图片，汇总时分别报告尺寸。控件测试以 170 × 80 的按钮为目标。仅比较 RGB，像素差异为 0 表示匹配，−1 表示没有可比结果。
+- 同时报告有效样本和失败次数。不能把超时值当作零延迟，也不能将这组结果外推到其他桌面分辨率、物理显卡和显示器。
 
 ## 显式主屏测试
 

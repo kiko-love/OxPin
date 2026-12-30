@@ -6,13 +6,13 @@ OxPin 是 Windows 桌面应用。入口在 [main.rs](../crates/oxpin/src/main.rs
 
 1. 启动时预建隐藏的渲染窗口，等待热键或托盘事件。收到请求后按设置延迟，采样光标位置，启动虚拟桌面捕获和控件探测。
 2. [捕获后端](../crates/oxpin-capture/src/gdi.rs) 用 GDI 从虚拟桌面左上角读取所有屏幕，生成自上而下的 BGRA 缓冲。覆盖层使用这份冻结帧，绘制选框、控件和标注，无全屏暗色蒙层。
-3. [探测线程](../crates/oxpin-system/src/uia.rs) 合并窗口、子窗口和 UI Automation 的几何边界。按会话和窗口缓存结果，对延迟提供信息的应用补查一次。必要时尝试 MSAA。光标请求队列只保留最新位置。
+3. [探测线程](../crates/oxpin-system/src/uia.rs) 合并窗口、子窗口和 UI Automation 的几何边界。常见原生叶子控件直接使用 HWND 边界，避免为一个按钮同步遍历整个窗口。取图前已返回的候选按截图会话交给首帧，其余结果按会话和窗口缓存，对延迟提供信息的应用补查一次。必要时尝试 MSAA。光标请求队列只保留最新位置。
 4. [选区](../crates/oxpin-ui/src/overlay/selection.rs) 以逻辑像素绘制。虚拟桌面允许负坐标，吸附结果先减去桌面原点，拖动和标注使用物理像素。工具栏及 OCR 面板按显示器边界定位。导出时用窗口缩放比例映射到物理像素，裁剪到冻结帧边界。滚轮在包含当前控件的各层矩形间切换。
 5. [导出线程](../crates/oxpin/src/controller.rs) 转换选区的颜色通道，通过 [标注引擎](../crates/oxpin-annotate/src/lib.rs) 合成 RGBA 图片。复制只写剪贴板。保存会独占创建 PNG，文件重名时递增后缀，再写入本地历史。
 
 ## 识字走独立路径
 
-[识字面板](../crates/oxpin-ui/src/overlay/ocr.rs) 从冻结帧裁剪选区，只合成纯色遮盖。[OCR 模块](../crates/oxpin-ocr/src/lib.rs) 对副本进行灰度转换，按需反相或放大，然后调用 Windows.Media.Ocr。识别失败时保留选区。取消面板会丢弃迟到的回调，避免覆盖剪贴板。
+[识字面板](../crates/oxpin-ui/src/overlay/ocr.rs) 从冻结帧裁剪选区，只合成纯色遮盖。[OCR 模块](../crates/oxpin-ocr/src/lib.rs) 对副本进行灰度转换，按需反相或放大。高度不超过 52 像素且宽度不超过 1,200 像素的短条选区使用三倍双三次插值，仍遵守引擎尺寸限制。之后调用 Windows.Media.Ocr。识别失败时保留选区。取消面板会丢弃迟到的回调，避免覆盖剪贴板。
 
 ## 标注和贴图
 
