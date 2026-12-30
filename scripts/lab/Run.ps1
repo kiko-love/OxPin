@@ -1,5 +1,5 @@
 #Requires -Version 7
-param([ValidateSet('PixPin','Snipaste','OxPin','Probes','Compare','Scenes')][string]$App, [int]$Rounds=2)
+param([ValidateSet('PixPin','Snipaste','OxPin','Probes','Compare','Scenes','Quick')][string]$App, [int]$Rounds=2)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:LAB_RUNNER -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:GITHUB_REF -ne 'refs/heads/bench/desktop-v020') {
@@ -9,7 +9,7 @@ $dir = Join-Path $env:RUNNER_TEMP 'desktop-lab'
 [void][IO.Directory]::CreateDirectory($dir)
 $hostPath = Join-Path $dir 'DesktopLab.exe'
 $wpf = "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\WPF"
-& "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/reference:$wpf\UIAutomationClient.dll" "/reference:$wpf\UIAutomationTypes.dll" "/reference:$wpf\WindowsBase.dll" "/out:$hostPath" "$PSScriptRoot\DesktopLab.cs" "$PSScriptRoot\Scenes.cs"
+& "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:exe /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/reference:$wpf\UIAutomationClient.dll" "/reference:$wpf\UIAutomationTypes.dll" "/reference:$wpf\WindowsBase.dll" "/out:$hostPath" "$PSScriptRoot\DesktopLab.cs" "$PSScriptRoot\Scenes.cs" "$PSScriptRoot\Quick.cs"
 if ($LASTEXITCODE) { throw 'Lab build failed' }
 "UserInteractive=$([Environment]::UserInteractive) session=$((Get-Process -Id $PID).SessionId)"
 if (![Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) {throw 'Inactive desktop'}
@@ -68,6 +68,7 @@ if ($App -eq 'Probes') {
     exit 0
 }
 $tools = @($App)
+if ($App -eq 'Quick') { $tools=@('OxPin') }
 if ($App -in 'Compare','Scenes') {
     # The VM is disposable. Reserve a distinct unmodified key for each utility.
     $folder = Join-Path $env:APPDATA 'OxPin'
@@ -89,6 +90,11 @@ foreach ($tool in $tools) {
 Start-Sleep -Seconds $(if ($tools -contains 'PixPin'){24}else{6})
 foreach ($proc in $running) {
     if ($proc.HasExited) {throw "Tool exited with $($proc.ExitCode)"}
+}
+if ($App -eq 'Quick') {
+    & $hostPath Quick 24
+    if ($LASTEXITCODE) { throw "Quick OCR failed" }
+    exit 0
 }
 if ($App -eq 'Scenes') {
     $samples = Join-Path $dir 'Reports'

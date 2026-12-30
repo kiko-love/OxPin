@@ -217,6 +217,7 @@ partial class DesktopLab {
         if(!shown.WaitOne(8000))return 92;
         if(args[0]=="fixture"){Thread.Sleep(600000);return 0;}
         name=args[0];
+        if(name=="Quick")return Quick();
         int n=int.Parse(args[1]);
         Focus();
         using(var img=Grab(97,130,8,8))if(img.GetPixel(1,1).ToArgb()!=Color.FromArgb(56,92,187).ToArgb())throw new Exception("Desktop pixel self-test failed");

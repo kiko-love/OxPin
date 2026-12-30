@@ -13,13 +13,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [Compare, Probes, Scenes]
+        app: [Compare, Probes, Scenes, Quick]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Verify official portable packages
-        if: matrix.app != 'Probes'
+        if: matrix.app == 'Compare' || matrix.app == 'Scenes'
         run: |
           $packages = @(
             @{ Name='Snipaste'; Url='https://download.snipaste.com/archives/Snipaste-2.11.3-x64.zip'; Sha='CBF572E18A79C93F9A573BBCCAB2ED8566141759A0C656C768932F0FEDF94189' }
@@ -36,9 +36,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $runId = 52776943738
+          $runId = 52782642879
           $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
-          if ($LASTEXITCODE -or $head -ne 'b62fe0c23a0d4a264da138af773ba8c0bb3355db') { throw 'Unexpected build revision' }
+          if ($LASTEXITCODE -or $head -ne '21eccaac655a219b097670a938f06ae49b78b574') { throw 'Unexpected build revision' }
           $isProbe = '${{ matrix.app }}' -eq 'Probes'
           $artifact = if ($isProbe) { 'probes' } else { 'release' }
           $out = if ($isProbe) { 'probes' } else { 'lab/OxPin' }
