@@ -1,0 +1,50 @@
+name: Desktop regression suite
+on:
+  push:
+    branches: [bench/desktop-v020]
+    paths: ['.github/workflows/validation-lab.yml']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run the complete workspace suite
+        run: cargo test --workspace --all-features --locked
+      - name: Run the hidden renderer, editor and pin tests
+        run: |
+          $env:OXPIN_PREVIEW_DIR = Join-Path $env:RUNNER_TEMP 'preview'
+          foreach ($test in 'render_offscreen','editor_interactions','hidden_pin_controls') {
+            cargo test --workspace --all-features --locked --lib $test -- --ignored --nocapture --test-threads=1
+            if ($LASTEXITCODE) {throw "$test failed"}
+          }
+      - name: Check Rust formatting and lint
+        run: |
+          cargo fmt --all -- --check
+          if ($LASTEXITCODE) { throw 'Rust formatting failed' }
+          cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
+  portable:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build the portable validation package
+        run: ./scripts/Build-Portable.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: validation-only
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0

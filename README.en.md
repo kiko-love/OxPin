@@ -47,7 +47,7 @@ Press `E` over a control or after selecting a region to review the recognized te
 
 ![A workshop ticket beside the editable text recognized by Windows OCR](docs/images/ocr.webp)
 
-During capture, OCR reads the selection with solid redactions applied. Blur, mosaic and other marks leave the underlying text available to OCR. Screenshots and recognition stay on your device. The system clipboard and synced folders may retain copies. See [Privacy](PRIVACY.md) for storage locations and removal.
+Use `Ctrl+Alt+T` to select text and copy it. The portable package runs [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) locally for short lines and simple text blocks. Complex layouts fall back to Windows OCR with the installed language packs. During capture, OCR reads the selection with solid redactions applied. Blur, mosaic and other marks leave the underlying text available to OCR. Screenshots and recognition stay on your device. The system clipboard and synced folders may retain copies. See [Privacy](PRIVACY.md) for storage locations and removal.
 
 ### Customize the shortcuts and theme
 

@@ -55,6 +55,22 @@ cargo test --release --locked -p oxpin-ocr --lib labeled_text -- --ignored --noc
 Remove-Item Env:OXPIN_OCR_FIXTURES
 ```
 
+## 本机混排模型与回归
+
+`./scripts/Build-Portable.ps1` 默认获取固定版本的 [PP-OCRv5_mobile_rec_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/tree/ed152b8b495f84de93cda5709d768548a9127622)（Apache-2.0）并在打包时校验原始权重与字典。使用 `-WithoutOcrModel` 可生成仅依赖 Windows OCR 的包。开发时可用下列命令准备 Release 目录。程序只读取可执行文件旁的 `models/ppocrv5`，不会联网下载。测试专用环境变量仅在测试构建中生效。
+
+```powershell
+./scripts/Get-OcrModel.ps1
+./scripts/New-MixedSamples.ps1
+$env:OXPIN_OCR_MODEL_DIR = (Resolve-Path target/release/models/ppocrv5).Path
+$env:OXPIN_OCR_MIXED = (Resolve-Path target/ocr-mixed).Path
+cargo test --locked --release -p oxpin-ocr --lib mixed_text -- --ignored --nocapture --test-threads=1
+Remove-Item Env:OXPIN_OCR_MIXED
+Remove-Item Env:OXPIN_OCR_MODEL_DIR
+```
+
+图集含 24 条短句和四组段落，每条均有四种渲染样式。测试逐张输出分组、索引、字号、参考字符数、Windows 基线编辑距离、当前编辑距离、输出行数、是否使用模型及微秒耗时。缺少中文 Windows OCR 时基线记录为 -1。忽略空白计算字符错误率，另测段落行数。每组第一张不计入 P95，首次加载单独记录。另用 `Quick` 在一次性托管虚拟机通过 `Ctrl+Alt+T` 拖选并核对剪贴板。该脚本不在个人桌面执行。
+
 ## 控件吸附
 
 只选择你有权测试的窗口。用任务管理器确认目标的进程号，运行时输入。测试查询可见窗口的控件类型和几何边界，不移动光标，也不读取控件文字。
@@ -65,7 +81,7 @@ cargo test --release --locked -p oxpin-system --lib real_window_geometry -- --ig
 Remove-Item Env:OXPIN_PROBE_PID
 ```
 
-`first-request` 包含首次收集边界的开销。`median` 和 `p95` 是已确定窗口后的按点查询时间。以另一次 UIA 查询的控件中心作参考，`leaf` 表示默认首选命中数，`exact` 表示候选中能找到对应边界的次数。两次查询依赖同一辅助功能提供者，无法反映未暴露的控件或用户实际意图。
+`point-first` 记录提前拿到具体候选所需的时间，`point-reference` 核对它是否匹配独立参考查询。`first-request` 包含首次收集完整边界的开销。`median` 和 `p95` 是已确定窗口后的按点查询时间。以另一次 UIA 查询的控件中心作参考，`leaf` 表示默认首选命中数，`exact` 表示候选中能找到对应边界的次数。两次查询依赖同一辅助功能提供者，无法反映未暴露的控件或用户实际意图。
 
 ## 隔离桌面对照测试
 
