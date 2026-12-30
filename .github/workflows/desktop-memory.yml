@@ -1,0 +1,33 @@
+name: Isolated memory timings
+on:
+  push:
+    branches: [bench/desktop-v020]
+    paths: ['.github/workflows/desktop-memory.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  crop:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Verify and download the same native tests as the desktop measurements
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $runId = 52776943738
+          $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
+          if ($LASTEXITCODE -or $head -ne 'b62fe0c23a0d4a264da138af773ba8c0bb3355db') { throw 'Unexpected build revision' }
+          foreach ($attempt in 1..40) {
+            $ready = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId/artifacts" --jq '.artifacts[].name'
+            if ($ready -contains 'probes') { break }
+            Start-Sleep -Seconds 15
+          }
+          gh run download $runId -R $env:GITHUB_REPOSITORY -n probes -D probes
+      - name: Repeat in-memory GDI and BGRA crop benchmarks
+        run: |
+          foreach ($i in 1..3) {
+            Write-Host "Repeat $i"
+            & ./probes/oxpin_capture.exe synthetic_ --ignored --nocapture --test-threads=1
+            if ($LASTEXITCODE) { throw "Memory benchmark failed" }
+          }
