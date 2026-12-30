@@ -1,0 +1,27 @@
+name: Windows OCR environment
+on:
+  push:
+    branches: [bench/desktop-v020]
+    paths: ['.github/workflows/recognition-lab.yml']
+permissions: {}
+jobs:
+  environment:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Identify OCR engines and try the Chinese OCR capability on this disposable VM
+        shell: powershell
+        run: |
+          $ocr = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+          $ocr::AvailableRecognizerLanguages | ForEach-Object { "OCR-LANG " + $_.LanguageTag }
+          Get-ChildItem "$env:WINDIR\Fonts" -Filter 'msyh*' | Select-Object Name
+          Get-ChildItem "$env:WINDIR\System32" -Filter 'Windows.AI.MachineLearning*' | Select-Object Name
+          $id = 'Language.OCR~~~zh-CN~0.0.1.0'
+          try {
+            $cap = Get-WindowsCapability -Online -Name $id -ErrorAction Stop
+            "CAP $($cap.Name) $($cap.State)"
+            if ($cap.State -eq 'NotPresent') {
+              Add-WindowsCapability -Online -Name $id -ErrorAction Stop | Select-Object RestartNeeded
+            }
+          } catch { "CAP-ERROR $_" }
+          $ocr::AvailableRecognizerLanguages | ForEach-Object { "AFTER-LANG " + $_.LanguageTag }
