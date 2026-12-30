@@ -245,13 +245,26 @@ fn render_offscreen() {
                         let selected = draw(w, cx);
                         save("selection", &selected, scale);
                         let (x, y, bw, bh) = r.to_physical(scale, width, height);
+                        // A narrow surface pushes the toolbar into the left margin.
+                        // Check the whole selection and all exposed background below
+                        // and to the left, independently of the toolbar's placement.
+                        let ov = view.read(cx);
+                        let (tx, ty, tw, th) = super::toolbar::position(
+                            r,
+                            ov.selection_viewport(r, scale),
+                            ov.edit.release.map(|p| p.map(|v| v as f32 / scale)),
+                        );
+                        let bar =
+                            SelRect::from_two((tx - 12., ty - 12.), (tx + tw + 12., ty + th + 12.));
                         let mut verified = 0;
                         for (i, j, p) in source.enumerate_pixels() {
                             let inside = i >= x as u32
                                 && i < x as u32 + bw
                                 && j >= y as u32
                                 && j < y as u32 + bh;
-                            if inside || i < (180. * scale) as u32 || j > (520. * scale) as u32 {
+                            let (u, v) = (i as f32 / scale, j as f32 / scale);
+                            let surrounding = u < r.x0 - 32. || v > r.y1 + 16.;
+                            if inside || (surrounding && !bar.contains(u, v)) {
                                 assert_eq!(
                                     selected.get_pixel(i, j),
                                     p,
@@ -266,6 +279,7 @@ fn render_offscreen() {
                                 assert_eq!(hover.get_pixel(i, j), p, "吸附时颜色变化 ({i}, {j})");
                             }
                         }
+                        assert!(verified > bw * bh);
                         eprintln!("selected and surrounding pixels verified={verified}");
                         view.update(cx, |ov, cx| {
                             let local = |x: f32, y: f32| [(x - r.x0) * scale, (y - r.y0) * scale];
