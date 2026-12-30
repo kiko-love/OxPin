@@ -33,6 +33,25 @@ partial class DesktopLab {
         Key(18,true);Key(17,true);
         return clock;
     }
+    static double QuickPrompt(Stopwatch timer){
+        // A visible HWND can still have the placeholder surface. Require both
+        // the dark prompt and its light glyphs on this light synthetic desktop.
+        while(timer.ElapsedMilliseconds<2000){
+            if(Overlay()){
+                using(var bmp=Grab(sw/2-100,18,200,18)){
+                    int dark=0,light=0;
+                    foreach(int p in Pixels(bmp)){
+                        int r=(p>>16)&255, g=(p>>8)&255, b=p&255;
+                        if(r>15 && r<90 && g<100 && b<115 && b>r)dark++;
+                        if(r>210 && g>210 && b>210)light++;
+                    }
+                    if(dark>1800 && light>40)return Time(timer);
+                }
+            }
+            Thread.Sleep(2);
+        }
+        return -1;
+    }
     static Stopwatch DragLine(){
         SetCursorPos(133,236);Thread.Sleep(32);
         mouse_event(2,0,0,0,UIntPtr.Zero);Thread.Sleep(16);
@@ -62,10 +81,9 @@ partial class DesktopLab {
                     card.Refresh(); if(prev!=null)prev.Dispose();
                 });
                 Focus();
-                int[] before=View();
                 uint old=GetClipboardSequenceNumber();
                 var total=QuickKey();
-                double open=VisibleChange(total,before,true);
+                double open=QuickPrompt(total);
                 if(open<0 || !Overlay())throw new Exception("Quick OCR shortcut did not open OxPin");
                 var release=DragLine();
                 string actual=null;

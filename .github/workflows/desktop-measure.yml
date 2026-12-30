@@ -9,7 +9,7 @@ permissions:
 jobs:
   measure:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 32
     strategy:
       fail-fast: false
       matrix:
@@ -28,7 +28,7 @@ jobs:
           foreach ($pkg in $packages) {
             $file = $pkg.Name + '.zip'
             Write-Host "Verifying $($pkg.Name)"
-            curl.exe -fsSL --connect-timeout 20 --max-time 240 --retry 2 --retry-all-errors -o $file $pkg.Url
+            curl.exe -fsSL --connect-timeout 20 --max-time 240 --retry 5 --retry-all-errors -o $file $pkg.Url
             if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $pkg.Sha) { throw 'Package integrity check failed' }
             Expand-Archive $file -DestinationPath ("lab/" + $pkg.Name)
           }
@@ -36,18 +36,44 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $runId = 52785137992
+          $runId = 52789047274
           $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
-          if ($LASTEXITCODE -or $head -ne 'b73abced399f7d0f68fec27f00144c6871d7be01') { throw 'Unexpected build revision' }
+          if ($LASTEXITCODE -or $head -ne '62a0216403b1ad6ee7d0d5bd92c66ce0e967cbd4') { throw 'Unexpected build revision' }
           $isProbe = '${{ matrix.app }}' -eq 'Probes'
           $artifact = if ($isProbe) { 'probes' } else { 'release' }
           $out = if ($isProbe) { 'probes' } else { 'lab/OxPin' }
-          for ($i = 0; $i -lt 75; $i++) {
+          for ($i = 0; $i -lt 95; $i++) {
             $ready = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId/artifacts" --jq '.artifacts[].name'
-            if ($ready -contains $artifact) { break }
+            if ($ready -contains $artifact -and ('${{ matrix.app }}' -ne 'Quick' -or $ready -contains 'portable-test')) { break }
             Start-Sleep -Seconds 15
           }
           gh run download $runId -n $artifact -D $out
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          if ('${{ matrix.app }}' -eq 'Quick') {
+            gh run download $runId -n portable-test -D package
+            if ($LASTEXITCODE) { throw 'Portable download failed' }
+          }
+      - name: Verify portable package against tested application, offline model and sources
+        if: matrix.app == 'Quick'
+        run: |
+          $name = 'OxPin-0.2.0-windows-x64'
+          $zip = "package/$name.zip"
+          $hash = (Get-FileHash $zip).Hash.ToLowerInvariant()
+          if ((Get-Content "$zip.sha256" -Raw).Trim() -cne "$hash  $name.zip") { throw 'Portable hash mismatch' }
+          Expand-Archive $zip -DestinationPath package
+          $root = "package/$name"
+          foreach ($item in 'OxPin.exe','models/ppocrv5/inference.yml','models/ppocrv5/inference.onnx') {
+            if ((Get-FileHash "$root/$item").Hash -ne (Get-FileHash "lab/OxPin/$item").Hash) { throw "Payload mismatch $item" }
+          }
+          ./scripts/Get-OcrModel.ps1 -Output "$root/models/ppocrv5"
+          $sources = @(git ls-files 'crates/*.rs' 'crates/*.toml' 'Cargo.toml' 'Cargo.lock')
+          if ($LASTEXITCODE -or $sources.Count -lt 30) { throw 'Missing sources' }
+          foreach ($item in $sources) {
+            if ((Get-FileHash "$root/source/$item").Hash -ne (Get-FileHash $item).Hash) { throw "Source mismatch $item" }
+          }
+          Write-Host "Verified portable SHA256 $hash and $($sources.Count) sources"
+          cargo metadata --manifest-path "$root/source/Cargo.toml" --locked --offline --no-deps --format-version 1 | Out-Null
+          if ($LASTEXITCODE) { throw 'Packaged manifests failed' }
       - name: Isolated Windows UI
         env:
           LAB_RUNNER: ${{ runner.environment }}
