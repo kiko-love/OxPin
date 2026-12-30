@@ -109,6 +109,22 @@ impl SelRect {
         }
     }
 
+    /// Only pointer gestures include both endpoint pixels. Snap rectangles,
+    /// typed dimensions and exported rectangles already have exclusive ends.
+    pub(super) fn from_drag(a: (f32, f32), b: (f32, f32), s: f32) -> Self {
+        let axis = |v: f32| (v * s).round();
+        let x = axis(a.0);
+        let y = axis(a.1);
+        let x2 = axis(b.0);
+        let y2 = axis(b.1);
+        Self {
+            x0: x.min(x2) / s,
+            y0: y.min(y2) / s,
+            x1: (x.max(x2) + 1.) / s,
+            y1: (y.max(y2) + 1.) / s,
+        }
+    }
+
     pub fn width(&self) -> f32 {
         self.x1 - self.x0
     }
@@ -159,6 +175,17 @@ impl SelRect {
 mod tests {
     use super::{Picker, SelRect, SnapRect};
 
+    #[test]
+    fn both_drag_directions_include_the_last_pixel_at_every_scale() {
+        for s in [1., 1.25, 1.5, 1.75, 2.] {
+            let a = (85. / s, 115. / s);
+            let b = (635. / s, 455. / s);
+            for r in [SelRect::from_drag(a, b, s), SelRect::from_drag(b, a, s)] {
+                assert_eq!(r.to_physical(s, 1024, 768), (85, 115, 551, 341));
+                assert_eq!(r.to_physical(s, 600, 400), (85, 115, 515, 285));
+            }
+        }
+    }
     #[test]
     fn wheel_steps_between_control_and_window_and_ignores_stale_results() {
         let button = SnapRect {

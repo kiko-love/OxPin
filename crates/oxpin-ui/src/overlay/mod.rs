@@ -125,6 +125,7 @@ impl OverlayWindow {
             picker: selection::Picker::default(),
             edit: editor::Edit {
                 desktop: timing.desktop,
+                cursor: timing.cursor.map(|p| timing.desktop.local(p)),
                 ..Default::default()
             },
             pending_click: None,
@@ -188,7 +189,8 @@ impl OverlayWindow {
         self.edit.desktop = timing.desktop;
         self.picker = Default::default();
         self.pending_click = None;
-        self.edit.cursor = None;
+        self.edit.cursor = timing.cursor.map(|p| timing.desktop.local(p));
+        self.edit.release = None;
         if let Some(r) = rect {
             self.selection = Some(r.from_desktop(timing.desktop).fit(self.size).rect(scale));
             self.rebuild(scale);
@@ -439,7 +441,7 @@ impl OverlayWindow {
                     self.pending_click = Some((Instant::now(), scale));
                 }
             } else {
-                self.select(r, scale, cx);
+                self.select(SelRect::from_drag(origin, p, scale), scale, cx);
             }
         } else if self.active.is_some() {
             self.sample(e.position, scale, true);
@@ -552,7 +554,8 @@ impl Render for OverlayWindow {
         let current = self.selection.or_else(|| {
             self.origin.map(|origin| {
                 let p = window.mouse_position();
-                SelRect::from_two(origin, (f32::from(p.x), f32::from(p.y))).clipped(width, height)
+                SelRect::from_drag(origin, (f32::from(p.x), f32::from(p.y)), scale)
+                    .clipped(width, height)
             })
         });
         if current.is_none()

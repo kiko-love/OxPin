@@ -221,7 +221,7 @@ fn render_offscreen() {
                             );
                             ov.on_up(
                                 &MouseUpEvent {
-                                    position: point(px(r.x1), px(r.y1)),
+                                    position: point(px(r.x1 - 1. / scale), px(r.y1 - 1. / scale)),
                                     ..Default::default()
                                 },
                                 w,
@@ -479,7 +479,7 @@ fn editor_interactions() {
                             key(ov, w, cx, "ctrl-down");
                             key(ov, w, cx, "shift-left");
                             let r = ov.selected_rect(s).unwrap();
-                            assert_eq!((r.x, r.y, r.w, r.h), (122, 80, 459, 281));
+                            assert_eq!((r.x, r.y, r.w, r.h), (122, 80, 460, 282));
                             ov.edit.precise = true;
                             for k in ["4", "0", "0", "x", "2", "4", "0", "enter"] {
                                 key(ov, w, cx, k)
