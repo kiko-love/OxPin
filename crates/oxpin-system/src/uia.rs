@@ -13,12 +13,14 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Accessibility::{
     AutomationElementMode_None, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest,
-    TreeScope_Descendants, UIA_BoundingRectanglePropertyId, UIA_IsOffscreenPropertyId,
+    TreeScope_Descendants, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
+    UIA_DocumentControlTypeId, UIA_GroupControlTypeId, UIA_IsOffscreenPropertyId,
+    UIA_PaneControlTypeId, UIA_ProcessIdPropertyId, UIA_WindowControlTypeId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CWP_SKIPINVISIBLE, CWP_SKIPTRANSPARENT, ChildWindowFromPointEx, GA_ROOT, GW_HWNDNEXT,
-    GetAncestor, GetClassNameW, GetCursorPos, GetWindow, GetWindowRect, IsIconic, IsWindowVisible,
-    WindowFromPoint,
+    GetAncestor, GetClassNameW, GetCursorPos, GetWindow, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, WindowFromPoint,
 };
 
 /// 一次吸附结果（屏幕物理像素矩形）。
@@ -106,7 +108,14 @@ impl RegionDetector {
                 let mut snapshot = Snapshot::default();
                 while let Some((session, at)) = next() {
                     let before = snapshot.key;
-                    let mut regions = regions_at(automation.as_ref(), &mut snapshot, session, at);
+                    let mut connected = true;
+                    let mut regions =
+                        regions_at(automation.as_ref(), &mut snapshot, session, at, |initial| {
+                            connected = publish(session, at, initial, false);
+                        });
+                    if !connected {
+                        break;
+                    }
                     // Chromium may expose just the whole document before its first
                     // accessibility update. Do not commit that provisional click.
                     if can_retry && snapshot.wait_for_document(session, &regions) {
@@ -256,6 +265,7 @@ fn native_children(
 struct Controls {
     automation: IUIAutomation,
     cache: IUIAutomationCacheRequest,
+    point_cache: IUIAutomationCacheRequest,
 }
 
 impl Controls {
@@ -269,7 +279,47 @@ impl Controls {
                 .ok()?;
             cache.AddProperty(UIA_BoundingRectanglePropertyId).ok()?;
             cache.AddProperty(UIA_IsOffscreenPropertyId).ok()?;
-            Some(Self { automation, cache })
+            let point_cache = cache.Clone().ok()?;
+            point_cache.AddProperty(UIA_ProcessIdPropertyId).ok()?;
+            point_cache.AddProperty(UIA_ControlTypePropertyId).ok()?;
+            Some(Self {
+                automation,
+                cache,
+                point_cache,
+            })
+        }
+    }
+
+    // Only the initial pointer is still on the live desktop. After the
+    // overlay appears, stick to the window-scoped snapshot underneath it.
+    fn point_hit(&self, hwnd: HWND, window: SnapRect, point: POINT) -> Option<SnapRect> {
+        // SAFETY: all UIA references stay in the picker's MTA, and only
+        // cached properties are read from the result.
+        unsafe {
+            if GetAncestor(WindowFromPoint(point), GA_ROOT) != hwnd {
+                return None;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let hit = self
+                .automation
+                .ElementFromPointBuildCache(point, &self.point_cache)
+                .ok()?;
+            if pid == 0
+                || hit.CachedProcessId().ok()? as u32 != pid
+                || hit.CachedIsOffscreen().ok()?.as_bool()
+                || [
+                    UIA_WindowControlTypeId,
+                    UIA_PaneControlTypeId,
+                    UIA_GroupControlTypeId,
+                    UIA_DocumentControlTypeId,
+                ]
+                .contains(&hit.CachedControlType().ok()?)
+            {
+                return None;
+            }
+            let rect = SnapRect::from_win32(hit.CachedBoundingRectangle().ok()?)?;
+            fast_target(rect, window, point)
         }
     }
 
@@ -451,17 +501,27 @@ fn ordered(mut regions: Vec<SnapRect>) -> Vec<SnapRect> {
     regions
 }
 
+fn fast_target(rect: SnapRect, window: SnapRect, point: POINT) -> Option<SnapRect> {
+    let rect = rect.intersect(window)?;
+    (rect.contains(point.x, point.y)
+        && rect.w >= 2
+        && rect.h >= 2
+        && rect.area() <= window.area() / 3)
+        .then_some(rect)
+}
+
 fn regions_at(
     controls: Option<&Controls>,
     snapshot: &mut Snapshot,
     session: Instant,
     at: [i32; 2],
+    publish: impl FnOnce(Vec<SnapRect>),
 ) -> Vec<SnapRect> {
     let point = POINT { x: at[0], y: at[1] };
     let Some((hwnd, window)) = window_at(point) else {
         return vec![];
     };
-    hit_window(controls, snapshot, session, hwnd, window, at)
+    hit_window(controls, snapshot, session, hwnd, window, at, publish)
 }
 
 fn hit_window(
@@ -471,11 +531,24 @@ fn hit_window(
     hwnd: HWND,
     window: SnapRect,
     at: [i32; 2],
+    publish: impl FnOnce(Vec<SnapRect>),
 ) -> Vec<SnapRect> {
     let point = POINT { x: at[0], y: at[1] };
     let mut regions = vec![window];
     if native_children(hwnd, window, point, &mut regions) {
         return ordered(regions);
+    }
+    // Resolve a specific control before enumerating its siblings. Complete
+    // the same snapshot afterwards for mouse movement and parent cycling.
+    if snapshot.key != Some((session, hwnd, window))
+        && let Some(hit) = controls.and_then(|c| c.point_hit(hwnd, window, point))
+    {
+        let mut initial = regions.clone();
+        initial.push(hit);
+        let initial = ordered(initial);
+        if initial.first() == Some(&hit) {
+            publish(initial);
+        }
     }
     snapshot.load(session, hwnd, window, || {
         controls
@@ -498,6 +571,18 @@ mod tests {
 
     fn rect(x: i32, y: i32, w: i32, h: i32) -> SnapRect {
         SnapRect { x, y, w, h }
+    }
+
+    #[test]
+    fn point_preview_requires_a_specific_control_at_the_pointer() {
+        let window = rect(-500, 20, 600, 400);
+        let point = POINT { x: -490, y: 30 };
+        let target = |r| fast_target(r, window, point);
+        assert_eq!(target(rect(-520, 10, 70, 90)), Some(rect(-500, 20, 50, 80)));
+        assert_eq!(target(window), None);
+        assert_eq!(target(rect(-490, 31, 80, 60)), None);
+        assert_eq!(target(rect(-490, 28, 1, 12)), None);
+        assert_eq!(target(rect(0, 0, 2, 2)), None);
     }
 
     #[test]
