@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [Snipaste, PixPin]
+        app: [OxPin, Probes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -31,10 +31,28 @@ jobs:
           curl.exe -fsSL --connect-timeout 15 --max-time 140 --retry 1 -o tool.zip $url
           if ($LASTEXITCODE -or (Get-FileHash tool.zip).Hash -ne $sha) { throw 'Package integrity check failed' }
           Expand-Archive tool.zip -DestinationPath lab
+      - name: Get the pinned lab build from this repository
+        if: matrix.app == 'OxPin' || matrix.app == 'Probes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $runId = 52769008883
+          $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
+          if ($LASTEXITCODE -or $head -ne '807943089d4ebf332fb139ccbf747377500b712e') { throw 'Unexpected build revision' }
+          if ('${{ matrix.app }}' -eq 'OxPin') {
+            gh run download $runId -n release -D lab
+          } else {
+            for ($i = 0; $i -lt 40; $i++) {
+              $ready = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId/artifacts" --jq '.artifacts[]|select(.name=="probes").id'
+              if ($ready) { break }
+              Start-Sleep -Seconds 12
+            }
+            gh run download $runId -n probes -D probes
+          }
       - name: Isolated Windows UI
         env:
           LAB_RUNNER: ${{ runner.environment }}
-        run: ./scripts/lab/Run.ps1 -App ${{ matrix.app }} -Rounds 2
+        run: ./scripts/lab/Run.ps1 -App ${{ matrix.app }} -Rounds 6
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: failure()
         with:
