@@ -163,7 +163,8 @@ fn render_offscreen() {
                         let hover = draw(w, cx);
                         save("snap", &hover, scale);
                         assert_ne!(hover, freeze);
-                        let r = SelRect::from_two((212., 88.), (896., 410.));
+                        let right = (width as f32 / scale - 10.).min(896.);
+                        let r = SelRect::from_two((212., 88.), (right, 410.));
                         view.update(cx, |ov, cx| {
                             // 只调用视图内部状态转换，不发送系统输入。
                             let target = point(px(540.), px(170.));
@@ -183,7 +184,9 @@ fn render_offscreen() {
                                 w,
                                 cx,
                             );
-                            let card = region(218., 130., 674., 76.);
+                            // A control can extend past the right edge of a small D3D surface.
+                            let mut card = region(218., 130., 674., 76.);
+                            card.w = card.w.min(width as i32 - card.x);
                             assert_eq!(
                                 ov.selection.unwrap().to_physical(scale, width, height),
                                 (card.x, card.y, card.w as u32, card.h as u32)
@@ -214,8 +217,9 @@ fn render_offscreen() {
                             // A slow first UIA query must still resolve the same click.
                             ov.pending_click.as_mut().unwrap().0 -=
                                 std::time::Duration::from_millis(270);
-                            let row = region(218., 266., 674., 64.);
+                            let mut row = region(218., 266., 674., 64.);
                             ov.set_snap(at, vec![row], cx);
+                            row.w = row.w.min(width as i32 - row.x);
                             assert_eq!(ov.selection, Some(row.rect(scale)));
                             ov.on_down(
                                 &MouseDownEvent {
@@ -271,7 +275,11 @@ fn render_offscreen() {
                                     Tool::Rectangle,
                                     vec![local(279., 142.), local(450., 195.)],
                                 ),
-                                (1, Tool::Arrow, vec![local(615., 226.), local(778., 170.)]),
+                                (
+                                    1,
+                                    Tool::Arrow,
+                                    vec![local(615., 226.), local(right.min(778.), 170.)],
+                                ),
                             ] {
                                 let item = Annotation {
                                     label: String::new(),
@@ -532,6 +540,9 @@ fn editor_interactions() {
                                 h: 532.min(ov.size.1 as i32 - 165),
                             };
                             ov.select(r.rect(s), s, cx);
+                            // Map the reference artwork and pixel probe to the same selection.
+                            let project =
+                                |[x, y]: [f32; 2]| [x * r.w as f32 / 1488., y * r.h as f32 / 532.];
                             let annotation =
                                 |tool: Tool,
                                  pts: Vec<[f32; 2]>,
@@ -541,7 +552,7 @@ fn editor_interactions() {
                                     tool,
                                     id: 0,
                                     label: label.to_owned(),
-                                    points: pts,
+                                    points: pts.into_iter().map(project).collect(),
                                     style: Style { width, color },
                                 };
                             let red = [255, 86, 79, 255];
@@ -587,7 +598,11 @@ fn editor_interactions() {
                                 s,
                                 cx,
                             );
-                            assert_eq!(ov.pixel(48 + 1220, 120 + 172, s), Some(0x161b23));
+                            let [px, py] = project([1220., 172.]);
+                            assert_eq!(
+                                ov.pixel(r.x + px as i32, r.y + py as i32, s),
+                                Some(0x161b23)
+                            );
                             ov.strokes.pop();
                             ov.changed(s, cx);
                         });
