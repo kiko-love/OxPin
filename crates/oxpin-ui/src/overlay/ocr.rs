@@ -1,4 +1,4 @@
-//! 直接读取冻结帧，标注、尺寸提示、工具栏不会参与识别。
+//! 从冻结帧读取选区，只应用纯色遮盖后交给本地识别引擎。
 use super::*;
 use gpui_kit::{
     assets::IconName as Glyph,
@@ -40,12 +40,19 @@ impl OverlayWindow {
         let size = self.size;
         let (x, y, width, height) = rect.to_physical(scale, size.0, size.1);
         let image = self.image.clone();
+        let masks = self
+            .strokes
+            .iter()
+            .filter(|a| a.item.tool == Tool::Redact)
+            .map(|a| a.item.clone())
+            .collect::<Vec<_>>();
         let work = cx.background_executor().spawn(async move {
-            let crop = image
+            let mut crop = image
                 .as_bytes(0)
                 .and_then(|raw| CaptureFrame::crop_bgra(raw, size, x, y, width, height))
                 .ok_or_else(|| "读取截图选区失败".to_owned())?;
             drop(image);
+            oxpin_annotate::redact(&mut crop.rgba, width, height, &masks);
             oxpin_ocr::recognize(&crop.rgba, width, height)
         });
         // 关闭面板会取消回调，迟到的结果不能改写剪贴板或已重新框选的区域。
@@ -94,17 +101,19 @@ impl OverlayWindow {
         &self,
         panel: &Panel,
         r: SelRect,
-        width: f32,
-        height: f32,
+        v: SelRect,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let bw = 420f32.min(width - 16.);
+        let bw = 420f32.min(v.width() - 16.);
         let bh = if matches!(panel, Panel::Ready(_)) {
             274.
         } else {
             124.
         };
-        let (x, y) = position(r, bw, bh, width, height);
+        let local = SelRect::from_two((r.x0 - v.x0, r.y0 - v.y0), (r.x1 - v.x0, r.y1 - v.y0));
+        let (x, y) = position(local, bw, bh, v.width(), v.height());
+        let x = v.x0 + x.clamp(8., (v.width() - bw - 8.).max(8.));
+        let y = v.y0 + y;
         let mut card = v_flex()
             .id("ocr-card")
             .occlude()

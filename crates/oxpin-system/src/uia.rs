@@ -519,3 +519,40 @@ mod tests {
         assert_eq!(snap.rects, [outer]);
     }
 }
+
+#[test]
+#[ignore = "只查询合成的几何边界，不访问真实窗口"]
+fn synthetic_hit_timings() {
+    let snapshot = Snapshot {
+        rects: (0..4096)
+            .map(|n| SnapRect {
+                x: n % 64 * 24 - 768,
+                y: n / 64 * 16 - 512,
+                w: 24,
+                h: 16,
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let mut samples = Vec::with_capacity(10_000);
+    for i in 0..10_000 {
+        let pt = [(i * 131) % 1536 - 768, (i * 317) % 1024 - 512];
+        let start = Instant::now();
+        let mut hits = vec![SnapRect {
+            x: -768,
+            y: -512,
+            w: 1536,
+            h: 1024,
+        }];
+        snapshot.hits(pt, &mut hits);
+        let result = ordered(hits);
+        samples.push(start.elapsed().as_nanos());
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0].w, 24);
+    }
+    samples.sort_unstable();
+    eprintln!(
+        "synthetic hit 4096 rectangles n=10000 median={}ns p95={}ns max={}ns",
+        samples[4999], samples[9499], samples[9999]
+    );
+}

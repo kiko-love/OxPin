@@ -13,3 +13,16 @@ pub use hotkey::{HotkeyError, HotkeyManager, parse_hotkey};
 pub use tray::{Tray, TrayCommand, TrayError};
 pub use uia::{RegionDetector, SnapRect};
 pub use window_topmost::place_fullscreen_topmost;
+
+pub mod floating;
+
+/// Must run before tray/hotkey HWNDs or capture/UIA workers are created.
+pub fn initialize_dpi() {
+    use windows::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+    };
+    // SAFETY: invoked once at process entry. A manifest may already have selected it.
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+}

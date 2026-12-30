@@ -27,6 +27,8 @@ use std::{
 
 type Register = Box<dyn Fn(&str) -> Result<(), String>>;
 pub struct SettingsDeps {
+    pub pin_hotkey: bool,
+    pub hide_hotkey: bool,
     pub text_hotkey: Option<&'static str>,
     pub register: Register,
     pub autostart_enabled: fn() -> Result<bool, String>,

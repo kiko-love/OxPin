@@ -1,5 +1,9 @@
 //! 冻结图、选区、画布和悬浮工具栏共享一个无边框窗口。
 mod canvas;
+mod editor;
+mod geometry;
+mod widgets;
+pub(crate) use editor::render_image;
 mod ocr;
 mod selection;
 mod toolbar;
@@ -18,6 +22,7 @@ use toolbar::Tools;
 pub enum FinishAction {
     Save,
     Copy,
+    Pin,
 }
 
 /// 覆盖层 → 宿主 的完成事件；坐标为帧内物理像素。
@@ -34,6 +39,18 @@ pub struct FinishSelection {
 }
 
 impl FinishSelection {
+    pub(crate) fn whole(image: Arc<RenderImage>, size: (u32, u32), action: FinishAction) -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            w: size.0,
+            h: size.1,
+            image,
+            size,
+            action,
+            annotations: Vec::new(),
+        }
+    }
     pub fn crop(&self) -> Option<CaptureFrame> {
         CaptureFrame::crop_bgra(
             self.image.as_bytes(0)?,
@@ -57,6 +74,7 @@ pub(super) struct OverlayWindow {
     snap_tx: async_channel::Sender<(Instant, [i32; 2])>,
     pub(super) session: Instant,
     picker: selection::Picker,
+    edit: editor::Edit,
     pending_click: Option<(Instant, f32)>,
     origin: Option<(f32, f32)>,
     selection: Option<SelRect>,
@@ -65,6 +83,7 @@ pub(super) struct OverlayWindow {
     active: Option<Annotation>,
     ocr: Option<ocr::Panel>,
     pub(super) quick_text: bool,
+    pub(super) magnifier: bool,
     focus: FocusHandle,
     _keys: Subscription,
     finish_tx: Finish,
@@ -85,23 +104,16 @@ impl OverlayWindow {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let size = (frame.width, frame.height);
-        let pixels = image::RgbaImage::from_raw(frame.width, frame.height, frame.pixels)
-            .expect("捕获后端必须提供完整的 BGRA8 缓冲");
-        let image = Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]));
-        // 工具栏的按钮和设置窗口都可能持有焦点。仅在截图期间路由本应用的命令键。
+        let image = render_image(frame);
+        // 工具栏也可能持有焦点。仅路由当前截图窗口的按键。
         let owner = cx.weak_entity();
         let handle = window.window_handle();
         let keys = cx.intercept_keystrokes(move |event, w, cx| {
             let Some(view) = owner.upgrade() else {
                 return;
             };
-            let dispatch = |w: &mut Window, cx: &mut App| {
-                view.update(cx, |ov, cx| ov.on_key(&event.keystroke, w, cx));
-            };
             if w.window_handle().window_id() == handle.window_id() {
-                dispatch(w, cx);
-            } else {
-                let _ = handle.update(cx, |_, w, cx| dispatch(w, cx));
+                view.update(cx, |ov, cx| ov.on_key(&event.keystroke, w, cx));
             }
         });
         let mut view = Self {
@@ -111,6 +123,10 @@ impl OverlayWindow {
             snap_tx,
             session: timing.start,
             picker: selection::Picker::default(),
+            edit: editor::Edit {
+                desktop: timing.desktop,
+                ..Default::default()
+            },
             pending_click: None,
             origin: None,
             selection: None,
@@ -119,6 +135,7 @@ impl OverlayWindow {
             active: None,
             ocr: None,
             quick_text: false,
+            magnifier: true,
             focus,
             finish_tx,
             first: std::env::var_os("OXPIN_METRICS").map(|_| timing),
@@ -128,19 +145,68 @@ impl OverlayWindow {
         let scale = window.scale_factor();
         let pos = timing
             .cursor
+            .map(|p| timing.desktop.local(p))
             .map(|[x, y]| point(px(x as f32 / scale), px(y as f32 / scale)))
             .unwrap_or_else(|| window.mouse_position());
         view.request_snap(pos, scale);
         view
     }
 
+    pub(super) fn start_pin_editor(&mut self, r: SnapRect, w: &mut Window, cx: &mut Context<Self>) {
+        self.edit.pin_editor = true;
+        self.install_tools(w, cx);
+        self.select(r.rect(w.scale_factor()), w.scale_factor(), cx)
+    }
+    pub(super) fn connect(
+        &mut self,
+        events: async_channel::Sender<crate::UiEvent>,
+        displays: Vec<oxpin_capture::Screen>,
+    ) {
+        self.edit.events = Some(events);
+        self.edit.displays = displays;
+    }
+    pub(super) fn refresh_frame(&self) {
+        if let Some(tx) = &self.edit.events {
+            let _ = tx.try_send(crate::UiEvent::Refresh);
+        }
+    }
+    pub(super) fn replace(
+        &mut self,
+        frame: BgraFrame,
+        timing: CaptureTiming,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scale = w.scale_factor();
+        let rect = self
+            .selected_rect(scale)
+            .map(|r| r.desktop(self.edit.desktop));
+        self.size = (frame.width, frame.height);
+        let old = std::mem::replace(&mut self.image, render_image(frame));
+        let _ = w.drop_image(old);
+        self.session = timing.start;
+        self.edit.desktop = timing.desktop;
+        self.picker = Default::default();
+        self.pending_click = None;
+        self.edit.cursor = None;
+        if let Some(r) = rect {
+            self.selection = Some(r.from_desktop(timing.desktop).fit(self.size).rect(scale));
+            self.rebuild(scale);
+            self.changed(scale, cx)
+        } else {
+            self.request_snap(w.mouse_position(), scale);
+        }
+        cx.notify()
+    }
     pub(super) fn retry_snap(&self, session: Instant) {
         if self.session == session
             && self.origin.is_none()
             && self.selection.is_none()
             && let Some(at) = self.picker.requested
         {
-            let _ = self.snap_tx.try_send((session, at));
+            let _ = self
+                .snap_tx
+                .try_send((session, self.edit.desktop.global(at)));
         }
     }
 
@@ -153,7 +219,9 @@ impl OverlayWindow {
             self.pending_click = None;
             self.picker.requested = Some(point);
             // 长度为 1 的通道只保留最后一次指针位置，不阻塞输入线程。
-            let _ = self.snap_tx.force_send((self.session, point));
+            let _ = self
+                .snap_tx
+                .force_send((self.session, self.edit.desktop.global(point)));
         }
     }
 
@@ -161,6 +229,12 @@ impl OverlayWindow {
         if self.selection.is_some() {
             return;
         }
+        let bounds = self.edit.desktop;
+        let at = bounds.local(at);
+        let regions = regions
+            .into_iter()
+            .map(|r| r.from_desktop(bounds))
+            .collect();
         let changed = self.picker.update(at, regions);
         if self.origin.is_some() {
             return;
@@ -207,57 +281,97 @@ impl OverlayWindow {
         {
             return;
         }
+        if self.edit.draft.is_some() {
+            match key.key.as_str() {
+                "escape" => self.context_back(w, cx),
+                "enter" if key.modifiers.control => self.commit_text(w, cx),
+                _ => return,
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if self.edit.precise {
+            self.size_key(key, w, cx);
+            cx.stop_propagation();
+            return;
+        }
+        let s = w.scale_factor();
+        if (self.edit.drag.is_some() || self.active.is_some() || self.origin.is_some())
+            && key.key != "escape"
+        {
+            return;
+        }
         match (key.key.as_str(), key.modifiers.control) {
+            ("escape", _) if self.edit.picking => self.context_back(w, cx),
             ("escape", _) => w.remove_window(),
-            ("enter", _) => self.finish(FinishAction::Save, w),
+            ("enter", _) | ("s", true) => self.finish(FinishAction::Save, w),
             ("e", false) if !key.modifiers.alt => self.read_text(false, w, cx),
             ("c", true) if key.modifiers.shift => self.read_text(true, w, cx),
             ("c", true) => self.finish(FinishAction::Copy, w),
-            ("z", true) => self.undo(cx),
+            ("f3", _) | ("p", false) => self.pin(w, cx),
+            ("c", false) => self.copy_color(w, cx),
+            ("i", false) => {
+                self.edit.picking = !self.edit.picking;
+                cx.notify()
+            }
+            ("tab", _) => {
+                self.picker.window_only = !self.picker.window_only;
+                cx.notify()
+            }
+            ("r", false) if !self.edit.pin_editor => self.recall(w, cx),
+            ("f5", _) if !self.edit.pin_editor => self.refresh_frame(),
+            ("space", _) => {
+                self.edit.space = true;
+                cx.notify()
+            }
+            ("up" | "down" | "left" | "right", _) => self.nudge(key, s, cx),
+            ("delete" | "backspace" | "[" | "]", _) | ("d", true) => {
+                self.object_key(&key.key, s, cx)
+            }
+            ("z", true) => self.history(key.modifiers.shift, s, cx),
+            ("y", true) => self.history(true, s, cx),
+            ("v" | "t" | "m" | "a" | "n" | "b", false) => {
+                if let Some(entity) = &self.tools {
+                    self.edit.selected = None;
+                    self.edit.picking = false;
+                    cx.notify();
+                    entity.update(cx, |t, cx| {
+                        t.selected = false;
+                        t.tool = match key.key.as_str() {
+                            "t" => Tool::Text,
+                            "m" => Tool::Mosaic,
+                            "a" => Tool::Arrow,
+                            "n" => Tool::Number,
+                            "b" => Tool::Pen,
+                            _ => Tool::Select,
+                        };
+                        cx.notify()
+                    })
+                }
+            }
             _ => return,
         }
         cx.stop_propagation();
     }
-
-    fn on_down(&mut self, e: &MouseDownEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if self.ocr.is_some() {
-            self.dismiss_text(w, cx);
+    pub(super) fn pin(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.edit.draft.is_some()
+            || self.ocr.is_some()
+            || self.edit.drag.is_some()
+            || self.active.is_some()
+        {
             return;
         }
-        self.previous_frame = None;
-        w.focus(&self.focus, cx);
-        let p = (f32::from(e.position.x), f32::from(e.position.y));
-        if let Some(r) = self.selection
-            && r.contains(p.0, p.1)
-            && let Some(tools) = &self.tools
+        if self.selection.is_none()
+            && let Some(hit) = self.picker.current()
         {
-            if e.click_count == 2 && !self.quick_text {
-                self.finish(FinishAction::Copy, w);
-                return;
-            }
-            let (tool, style) = tools.read(cx).brush(cx);
-            let point = [
-                (p.0 - r.x0) * w.scale_factor(),
-                (p.1 - r.y0) * w.scale_factor(),
-            ];
-            self.active = Some(Annotation {
-                id: self.strokes.len() as u64,
-                tool,
-                style,
-                points: vec![point],
-            });
-        } else {
-            // 按下时不立即吸附，松开时再区分单击和自由框选。
-            self.pending_click = None;
-            self.request_snap(e.position, w.scale_factor());
-            self.origin = Some(p);
-            self.selection = None;
-            self.active = None;
-            self.strokes.clear();
+            self.install_tools(w, cx);
+            self.select(hit.rect(w.scale_factor()), w.scale_factor(), cx);
         }
-        cx.notify();
+        self.finish(FinishAction::Pin, w);
     }
-
+    fn on_down(&mut self, e: &MouseDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        self.down(e, w, cx)
+    }
     fn sample(&mut self, pos: Point<Pixels>, scale: f32, force: bool) -> bool {
         let (Some(r), Some(item)) = (self.selection, &mut self.active) else {
             return false;
@@ -273,7 +387,7 @@ impl OverlayWindow {
             }
         }
         match item.tool {
-            Tool::Rectangle | Tool::Ellipse | Tool::Arrow if item.points.len() == 2 => {
+            tool if !matches!(tool, Tool::Highlighter | Tool::Pen) && item.points.len() == 2 => {
                 item.points[1] = point
             }
             _ => item.points.push(point),
@@ -282,6 +396,17 @@ impl OverlayWindow {
     }
 
     fn on_move(&mut self, e: &MouseMoveEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if self.ocr.is_some() || self.edit.draft.is_some() {
+            return;
+        }
+        let s = w.scale_factor();
+        self.update_cursor(editor::physical(e.position, s), s, cx);
+        if self.drag_to(e.position, s, cx) {
+            return;
+        }
+        if self.edit.picking || self.selection.is_none() {
+            cx.notify()
+        }
         if self.origin.is_some() || self.sample(e.position, w.scale_factor(), false) {
             cx.notify();
         } else if self.selection.is_none() {
@@ -291,6 +416,12 @@ impl OverlayWindow {
 
     fn on_up(&mut self, e: &MouseUpEvent, w: &mut Window, cx: &mut Context<Self>) {
         let scale = w.scale_factor();
+        if self.origin.is_some() || matches!(self.edit.drag, Some(geometry::Drag::Frame { .. })) {
+            self.edit.release = Some(editor::physical(e.position, scale));
+        }
+        if self.finish_drag(e.position, scale, cx) {
+            return;
+        }
         if let Some(origin) = self.origin.take() {
             let p = (f32::from(e.position.x), f32::from(e.position.y));
             let r = SelRect::from_two(origin, p);
@@ -310,17 +441,9 @@ impl OverlayWindow {
             } else {
                 self.select(r, scale, cx);
             }
-        } else if let Some(r) = self.selection {
+        } else if self.active.is_some() {
             self.sample(e.position, scale, true);
-            if let Some(item) = self.active.take()
-                && item.points.len() >= 2
-            {
-                self.strokes.push(Stroke {
-                    painted: canvas::build(&item, r, scale),
-                    item,
-                });
-                self.refresh_undo(cx);
-            }
+            self.end_stroke(scale, cx);
         }
         cx.notify();
     }
@@ -346,20 +469,16 @@ impl OverlayWindow {
     fn refresh_undo(&self, cx: &mut Context<Self>) {
         if let Some(t) = &self.tools {
             t.update(cx, |t, cx| {
-                t.can_undo = !self.strokes.is_empty();
+                t.can_undo = !self.edit.undo.is_empty();
+                t.can_redo = !self.edit.redo.is_empty();
+                t.selected = self.edit.selected.is_some();
                 cx.notify();
             });
         }
     }
 
-    fn undo(&mut self, cx: &mut Context<Self>) {
-        if self.active.take().is_some() || self.strokes.pop().is_some() {
-            self.refresh_undo(cx);
-            cx.notify();
-        }
-    }
-
     fn finish(&mut self, action: FinishAction, window: &mut Window) {
+        self.remember(window.scale_factor());
         if let Some(r) = self.selection.take() {
             let (x, y, w, h) = r.to_physical(window.scale_factor(), self.size.0, self.size.1);
             (self.finish_tx)(FinishSelection {
@@ -419,8 +538,12 @@ impl Render for OverlayWindow {
         let mut surface = div()
             .absolute()
             .inset_0()
-            .cursor_crosshair()
+            .cursor(self.canvas_cursor(scale))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_down))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, w, cx| this.context_back(w, cx)),
+            )
             .child(
                 img(self.image.clone())
                     .object_fit(ObjectFit::Fill)
@@ -468,22 +591,37 @@ impl Render for OverlayWindow {
         }
         if let Some(r) = current {
             let (_, _, pw, ph) = r.to_physical(scale, self.size.0, self.size.1);
-            surface = surface.child(outline(r, scale, width, height)).child(
-                div()
-                    .absolute()
-                    .left(px((r.x1 - 98.).clamp(4., (width - 102.).max(4.))))
-                    .w(px(98.))
-                    .text_center()
-                    .top(px((r.y0 - 32.).max(4.)))
-                    .rounded_md()
-                    .px_2()
-                    .py_1()
-                    .bg(rgba(0x14151aee))
-                    .text_color(white())
-                    .text_size(px(13.))
-                    .child(format!("{pw} × {ph}")),
-            );
+            surface = surface.child(outline(r, scale, width, height));
+            if self.selection.is_none() {
+                surface = surface.child(
+                    div()
+                        .absolute()
+                        .left(px((r.x1 - 98.).clamp(4., (width - 102.).max(4.))))
+                        .w(px(98.))
+                        .text_center()
+                        .top(px((r.y0 - 32.).max(4.)))
+                        .rounded_md()
+                        .px_2()
+                        .py_1()
+                        .bg(rgba(0x14151aee))
+                        .text_color(white())
+                        .text_size(px(13.))
+                        .child(format!("{pw} × {ph}")),
+                );
+            }
             if self.selection.is_some() {
+                if let Some(image) = &self.edit.bitmap {
+                    surface = surface.child(
+                        div()
+                            .absolute()
+                            .left(px(r.x0))
+                            .top(px(r.y0))
+                            .w(px(r.width()))
+                            .h(px(r.height()))
+                            .child(img(image.clone()).object_fit(ObjectFit::Fill).size_full()),
+                    );
+                }
+                surface = self.label_preview(surface, r, scale);
                 let view = cx.entity();
                 surface = surface.child(
                     gpui_kit::canvas(
@@ -491,8 +629,31 @@ impl Render for OverlayWindow {
                         move |_, _, w, cx| {
                             let ov = view.read(cx);
                             w.with_content_mask(Some(ContentMask { bounds: r.bounds() }), |w| {
-                                for stroke in &ov.strokes {
-                                    stroke.painted.paint(w);
+                                if ov.edit.bitmap.is_none() {
+                                    for stroke in &ov.strokes {
+                                        stroke.painted.paint(w);
+                                    }
+                                }
+                                // Keep redactions opaque even while a new raster is pending.
+                                for item in ov
+                                    .strokes
+                                    .iter()
+                                    .map(|a| &a.item)
+                                    .chain(ov.active.iter())
+                                    .filter(|a| a.tool == Tool::Redact && a.points.len() >= 2)
+                                {
+                                    let (min, max) = item.bounds();
+                                    let area = Bounds::new(
+                                        point(
+                                            px(r.x0 + min[0].floor() / scale),
+                                            px(r.y0 + min[1].floor() / scale),
+                                        ),
+                                        size(
+                                            px((max[0].ceil() - min[0].floor()) / scale),
+                                            px((max[1].ceil() - min[1].floor()) / scale),
+                                        ),
+                                    );
+                                    w.paint_quad(fill(area, rgb(0x161b23)));
                                 }
                                 if let Some(item) = &ov.active
                                     && item.points.len() >= 2
@@ -511,10 +672,17 @@ impl Render for OverlayWindow {
             .relative()
             .size_full()
             .track_focus(&self.focus)
+            .on_key_up(cx.listener(|ov, k: &KeyUpEvent, _, cx| {
+                if k.keystroke.key == "space" {
+                    ov.edit.space = false;
+                    cx.notify()
+                }
+            }))
             .on_scroll(cx.listener(Self::on_scroll))
             .on_mouse_move(cx.listener(Self::on_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_up))
             .child(surface);
+        root = self.widgets(root, window, cx);
         if self.quick_text && self.selection.is_some() {
             self.read_text(true, window, cx);
         }
@@ -535,16 +703,24 @@ impl Render for OverlayWindow {
             );
         }
         if let (Some(r), Some(panel)) = (self.selection, &self.ocr) {
-            root = root.child(self.text_panel(panel, r, width, height, cx));
-        } else if let (Some(r), Some(tools)) = (self.selection, &self.tools) {
-            let (x, y) = toolbar::position(r, width, height);
+            root = root.child(self.text_panel(panel, r, self.selection_viewport(r, scale), cx));
+        } else if self.edit.draft.is_none()
+            && self.active.is_none()
+            && self.edit.drag.is_none()
+            && let (Some(r), Some(tools)) = (self.selection, &self.tools)
+        {
+            let (x, y, tw, th) = toolbar::position(
+                r,
+                self.selection_viewport(r, scale),
+                self.edit.release.map(|p| p.map(|v| v as f32 / scale)),
+            );
             root = root.child(
                 div()
                     .absolute()
                     .left(px(x))
                     .top(px(y))
-                    .w(px(toolbar::WIDTH))
-                    .h(px(toolbar::HEIGHT))
+                    .w(px(tw))
+                    .h(px(th))
                     .child(tools.clone().cached(StyleRefinement::default().size_full())),
             );
         }

@@ -33,6 +33,15 @@ impl Tray {
         let quit = MenuItem::with_id("quit", "退出", true, None);
         menu.append(&capture)
             .map_err(|e| TrayError::Menu(e.to_string()))?;
+        for (id, label) in [
+            ("pin", "剪贴板贴图"),
+            ("toggle-pins", "隐藏 / 显示全部贴图"),
+            ("arrange", "按组排列贴图"),
+            ("unlock", "解除穿透与锁定"),
+        ] {
+            menu.append(&MenuItem::with_id(id, label, true, None))
+                .map_err(|e| TrayError::Menu(e.to_string()))?;
+        }
         menu.append(&settings)
             .map_err(|e| TrayError::Menu(e.to_string()))?;
         menu.append(&separator)

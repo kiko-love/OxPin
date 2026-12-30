@@ -74,7 +74,7 @@ fn prepare(rgba: &[u8], width: u32, height: u32, max: u32) -> Result<GrayImage, 
     }
     let src = GrayImage::from_raw(width, height, bytes).ok_or("选区尺寸无效")?;
     let factor = (max as f32 / width.max(height) as f32).min(if height < 700 && width <= 1800 {
-        2.
+        1.75
     } else {
         1.
     });
@@ -174,5 +174,43 @@ mod tests {
             );
             assert!(matches >= 3, "设置页匹配过少");
         }
+    }
+
+    #[test]
+    #[ignore = "仅使用离屏设置页的小区域，需中文 OCR 语言包"]
+    fn synthetic_ocr_timings() {
+        let path = std::path::PathBuf::from(std::env::var_os("OXPIN_PREVIEW_DIR").unwrap());
+        let img = image::open(path.join("settings.png")).unwrap().to_rgba8();
+        let scale = img.width() as f32 / 906.;
+        let px = |v: f32| (v * scale).round() as u32;
+        let crop =
+            image::imageops::crop_imm(&img, px(218.), px(122.), px(674.), px(84.)).to_image();
+        let mut samples = Vec::new();
+        let mut hits = 0;
+        for i in 0..23 {
+            let start = std::time::Instant::now();
+            let result = recognize(&crop, crop.width(), crop.height()).unwrap();
+            let elapsed = start.elapsed().as_micros();
+            if i == 0 {
+                eprintln!("OCR first={}us", elapsed);
+            }
+            if i >= 3 {
+                samples.push(elapsed);
+                if result.contains("截图") || result.contains("截取") || result.contains("标注")
+                {
+                    hits += 1
+                }
+            }
+        }
+        samples.sort_unstable();
+        eprintln!(
+            "OCR {}x{} n=20 median={}us p95={}us max={}us hits={hits}/20",
+            crop.width(),
+            crop.height(),
+            (samples[9] + samples[10]) / 2,
+            samples[18],
+            samples[19]
+        );
+        assert!(hits >= 18)
     }
 }

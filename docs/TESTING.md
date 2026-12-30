@@ -20,6 +20,30 @@ cargo test --workspace --lib --locked windows_recognizes_kit_page -- --ignored -
 Remove-Item Env:OXPIN_TEST_OCR, Env:OXPIN_PREVIEW_DIR
 ```
 
+## 选区、标注与贴图
+
+下面的测试在隐藏窗口中发送合成事件，检查选区、编辑、撤销和重做、预览和导出像素一致性。贴图命令发送到测试通道，不操作系统剪贴板。可将 `OXPIN_SAMPLE_PNG` 指向一份不含个人信息的合成 PNG 作为编辑背景。
+
+```powershell
+cargo test --workspace --lib --locked --all-features editor_interactions -- --ignored --nocapture
+cargo test --workspace --lib --locked --all-features hidden_pin_controls -- --ignored --nocapture
+```
+
+## 不读取桌面的性能基准
+
+使用 Release 构建逐项运行。OCR 测试需要上方 `render_offscreen` 生成的浅色和深色设置页，以及简体中文 OCR 语言包。
+
+```powershell
+$env:OXPIN_PREVIEW_DIR = Join-Path $PWD 'target\preview'
+cargo test --locked --release -p oxpin --bin oxpin synthetic_export -- --ignored --nocapture
+cargo test --locked --release -p oxpin-capture -p oxpin-system --lib synthetic_ -- --ignored --test-threads=1 --nocapture
+cargo test --locked --release -p oxpin-ui --features offscreen --lib synthetic_first_frame -- --ignored --nocapture
+cargo test --locked --release -p oxpin-ocr --lib -- --ignored --test-threads=1 --nocapture
+Remove-Item Env:OXPIN_PREVIEW_DIR
+```
+
+导出基准在 1080p 和 4K 合成图上叠加七种标注并在内存编码 PNG，分别计时，首次解码后逐像素比对。未写入剪贴板或图片目录。内存 DIB 基准包含 GDI 复制和通道处理，未访问真实桌面。控件基准只测缓存的合成矩形，未调用应用的辅助功能提供者。首帧基准含合成图生成和 GPU 读回，未计入热键、真实桌面取图和屏幕出画。各阶段独立计时，不能相加推算端到端延迟。
+
 ## 控件吸附
 
 只选择你有权测试的窗口。用任务管理器确认目标的进程号，运行时输入。测试查询可见窗口的控件类型和几何边界，不移动光标，也不读取控件文字。

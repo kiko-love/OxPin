@@ -28,16 +28,21 @@ pub(super) struct Picker {
     pub requested: Option<[i32; 2]>,
     regions: Vec<SnapRect>,
     level: usize,
+    pub window_only: bool,
     scroll: f32,
 }
 
 impl Picker {
     pub fn current(&self) -> Option<SnapRect> {
-        self.regions.get(self.level).copied()
+        if self.window_only {
+            self.regions.last().copied()
+        } else {
+            self.regions.get(self.level).copied()
+        }
     }
 
     pub fn multiple(&self) -> bool {
-        self.regions.len() > 1
+        !self.window_only && self.regions.len() > 1
     }
 
     pub fn update(&mut self, at: [i32; 2], regions: Vec<SnapRect>) -> bool {

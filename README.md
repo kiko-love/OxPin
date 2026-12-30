@@ -2,7 +2,7 @@
 
 <div align="center">
 
-**Windows 截图、标注与本地文字识别**
+**Windows 截图、贴图、标注与本地文字识别**
 
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#从源码运行)
 [![Rust](https://img.shields.io/badge/Rust-2024-B7410E?style=flat-square)](rust-toolchain.toml)
@@ -25,11 +25,28 @@
 
 ![访问概览中，蓝色选框只选中左侧的浏览量趋势图，右侧流量来源不在选区内](docs/images/snap.webp)
 
+在多屏桌面上可跨屏框选。`Tab` 切换窗口与控件吸附，`R` 恢复上一次完成截图的范围，`F5` 重新取图。
+
+| 操作 | 方法 |
+| --- | --- |
+| 微调选区 | 拖动八个手柄缩放，按住空格拖动平移。方向键移动 1 个物理像素，配合 `Ctrl` 扩张对应边，配合 `Shift` 收缩 |
+| 输入尺寸 | 单击尺寸标签，输入 `1280x720` 后按回车 |
+| 取色 | 悬停时按 `C` 复制 HEX，`I` 切换取色模式。放大镜显示像素和桌面坐标 |
+| 放到桌面 | 选区确定后按 `P` 或 `F3`。退出截图后按 `F3` 可将剪贴板图片、文字或 `#RRGGBB` 贴到桌面 |
+
 ### 标出需要同事确认的细节
 
 用荧光笔划出待办事项，再用矩形和箭头标出截止时间。工具栏可以调整颜色和线宽。按 `Ctrl+Z` 撤销，双击选区或按 `Ctrl+C` 复制，按 `Enter` 保存 PNG，默认同时复制。
 
 ![深色项目看板上用荧光笔划出核对安装包版本号的任务，红框与箭头标出今天 18 点的截止时间](docs/images/markup.webp)
+
+用 `T` 添加文字，`Ctrl+Enter` 确认，双击文字可修改。`N` 连续编号，`A` 画箭头，`B` 画笔，`M` 马赛克。更多工具包含直线、虚线、模糊、局部放大、聚光灯和标尺。按 `V` 选择标注，拖动或用方向键移动。`Ctrl+D` 复制对象，`[` / `]` 调整层级，`Delete` 删除，`Ctrl+Y` 重做。
+
+### 边看参考图边工作
+
+贴图支持拖动贴边、滚轮缩放、`Ctrl+滚轮` 调透明度、双击缩成缩略图。`0` 恢复原始大小，`L` 锁定位置，`T` 开启鼠标穿透，托盘菜单可解除穿透。`1` 到 `9` 设置分组，托盘菜单可按组排列。`Ctrl+Shift+F3` 隐藏或显示全部贴图。
+
+在贴图上按 `E` 识字并复制，`Ctrl+C` 复制图片，`Ctrl+S` 保存，`Esc` 关闭。空格打开已合成的图片继续标注，按 `P` 创建新贴图。要保留原有对象的可编辑状态，请在首次贴图前完成编辑。
 
 ### 复制票据里的时间和地点
 
@@ -37,7 +54,7 @@
 
 ![左侧是城市摄影工作坊的电子票，右侧是 Windows OCR 识别出的中英文活动信息，可直接编辑](docs/images/ocr.webp)
 
-OxPin 把选区的原始像素交给本机 Windows OCR。箭头、涂画和工具栏不会进入识别结果。复制后内容会进入系统剪贴板。详见[本地数据与隐私](PRIVACY.md)。
+截图时，OxPin 将应用「纯色遮盖」后的选区交给本机 Windows OCR。箭头、马赛克和模糊等效果不参与这一步。分享敏感内容前请用纯色遮盖并核对结果。复制后内容会进入系统剪贴板。详见[本地数据与隐私](PRIVACY.md)。
 
 ### 按自己的习惯设置
 
@@ -48,17 +65,19 @@ OxPin 把选区的原始像素交给本机 Windows OCR。箭头、涂画和工�
 <sub>演示使用虚构的网页、数据和票据，山景配图由 AI 生成。选框、工具栏、标注和设置页均由 OxPin 离屏渲染，票据文字由 Windows OCR 实际识别。</sub>
 
 > [!NOTE]
-> 当前版本面向 Windows x64，界面为简体中文，仅捕获主显示器。控件吸附取决于目标应用提供的辅助功能信息。OCR 需要已安装的 Windows 文字识别语言包，小字和图标可能需要人工校对。
+> 当前版本面向 Windows x64，界面为简体中文，支持多显示器，桌面总宽和总高各不超过 16,384 像素，总面积不超过一亿像素。控件吸附取决于目标应用提供的辅助功能信息。OCR 需要已安装的 Windows 文字识别语言包，小字和图标可能需要人工校对。
 
 ## 从源码运行
 
-当前提供源码构建方式。准备 [Rustup](https://rustup.rs/) 的 MSVC 工具链、[Visual Studio C++ 生成工具](https://visualstudio.microsoft.com/visual-cpp-build-tools/)（选择「使用 C++ 的桌面开发」和 Windows SDK）以及 [CMake](https://cmake.org/download/)。在仓库根目录打开 PowerShell，确认 `cmake --version` 可用，然后运行：
+准备 [Rustup](https://rustup.rs/) 的 MSVC 工具链、[Visual Studio C++ 生成工具](https://visualstudio.microsoft.com/visual-cpp-build-tools/)（选择「使用 C++ 的桌面开发」和 Windows SDK）以及 [CMake](https://cmake.org/download/)。在仓库根目录打开 PowerShell，确认 `cmake --version` 可用，然后运行：
 
 ```powershell
 cargo run --release --locked -p oxpin -- --settings
 ```
 
 首次构建会下载依赖，Rust 版本由 [rust-toolchain.toml](rust-toolchain.toml) 固定。之后直接运行 `.\target\release\oxpin.exe` 即可驻留托盘。右键托盘图标可打开设置或退出。
+
+在 PowerShell 7 中运行 `./scripts/Build-Portable.ps1`，可在 `dist` 下生成包含程序、对应源码和许可声明的 Windows x64 ZIP 及 SHA-256 校验文件。解压后运行 `OxPin.exe`，设置和历史仍存放在用户目录。
 
 默认图片目录为系统「图片」下的 `OxPin` 文件夹，可在「设置 → 保存」中更改。
 

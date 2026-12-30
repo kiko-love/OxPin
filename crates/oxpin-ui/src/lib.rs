@@ -1,5 +1,6 @@
 //! Kit 窗口与宿主的事件桥。主线程只消费事件，捕获、UIA 和图片导出均不在此阻塞。
 mod overlay;
+mod pin;
 mod settings;
 mod theme;
 
@@ -19,11 +20,31 @@ use std::{
 
 use overlay::OverlayWindow;
 pub use overlay::{FinishAction, FinishSelection, SnapRect};
+pub use pin::PinCommand;
 pub use settings::SettingsDeps;
+pub(crate) fn image_from_rgba(
+    mut frame: oxpin_capture::CaptureFrame,
+) -> Arc<gpui_kit::RenderImage> {
+    for p in frame.rgba.as_chunks_mut::<4>().0 {
+        p.swap(0, 2);
+    }
+    overlay::render_image(BgraFrame {
+        width: frame.width,
+        height: frame.height,
+        pixels: frame.rgba,
+    })
+}
+fn native_id(window: &Window) -> Option<isize> {
+    let RawWindowHandle::Win32(w) = HasWindowHandle::window_handle(window).ok()?.as_raw() else {
+        return None;
+    };
+    Some(w.hwnd.get())
+}
 use settings::SettingsWindow;
 
 #[derive(Clone, Copy)]
 pub struct CaptureTiming {
+    pub desktop: oxpin_capture::Screen,
     pub start: Instant,
     pub capture: std::time::Duration,
     pub cursor: Option<[i32; 2]>,
@@ -31,6 +52,11 @@ pub struct CaptureTiming {
 
 pub enum UiEvent {
     Prepare,
+    Refresh,
+    Pin(oxpin_capture::CaptureFrame),
+    PinClipboard,
+    Pins(PinCommand),
+    EditPin(Arc<gpui_kit::RenderImage>, (u32, u32)),
     Capture(Instant),
     CaptureText(Instant),
     Frame(BgraFrame, CaptureTiming),
@@ -56,11 +82,12 @@ pub struct UiChannels {
     pub inbox: async_channel::Receiver<UiEvent>,
     pub snap_tx: async_channel::Sender<(Instant, [i32; 2])>,
     pub capture: Box<dyn Fn(Instant) -> bool>,
+    pub load_clipboard: Box<dyn Fn()>,
     pub finish: Finish,
     pub place_overlay: PlaceOverlay,
 }
 
-/// 只提前创建渲染表面。主屏像素只在用户触发截图后读取，关闭即释放整窗。
+/// 只提前创建渲染表面。桌面像素只在用户触发截图后读取，关闭即释放整窗。
 struct Surface(Option<Entity<OverlayWindow>>);
 
 impl Render for Surface {
@@ -114,11 +141,76 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
             let mut pending = false;
             let mut quick_text = false;
             let mut surface = None;
+            let mut pins = pin::Manager::default();
+            let mut screen_handle: Option<AnyWindowHandle> = None;
+            let mut refreshing = false;
+            let mut editing = None;
             let _ = channels.events.try_send(UiEvent::Prepare);
             cx.spawn(async move |cx| {
                 while let Ok(event) = channels.inbox.recv().await {
                     match event {
+                        UiEvent::Pin(frame) => {
+                            pins.open(frame, channels.events.clone(), channels.finish.clone(), cx)
+                                .await;
+                        }
+                        UiEvent::Pins(action) => pins.command(action, cx),
+                        UiEvent::PinClipboard => {
+                            if let Some(view) = overlay.as_ref().and_then(WeakEntity::upgrade) {
+                                if let Some(handle) = screen_handle {
+                                    let _ = handle.update(cx, |_, w, cx| {
+                                        view.update(cx, |ov, cx| ov.pin(w, cx))
+                                    });
+                                }
+                            } else if !pending {
+                                (channels.load_clipboard)();
+                            }
+                        }
+                        UiEvent::EditPin(image, size) => {
+                            if pending || overlay.as_ref().and_then(WeakEntity::upgrade).is_some() {
+                                continue;
+                            }
+                            let desktop = oxpin_capture::Screen::bounds();
+                            let task = cx.background_executor().spawn(async move {
+                                pin::board(image, size, desktop, pin::screen())
+                            });
+                            if let Some((frame, rect)) = task.await {
+                                editing = Some(rect);
+                                pending = true;
+                                quick_text = false;
+                                pins.suspend(true, cx);
+                                let _ = channels.events.try_send(UiEvent::Frame(
+                                    frame,
+                                    CaptureTiming {
+                                        desktop,
+                                        start: Instant::now(),
+                                        cursor: None,
+                                        capture: Default::default(),
+                                    },
+                                ));
+                            } else {
+                                let _ = channels
+                                    .events
+                                    .try_send(UiEvent::Error("贴图超出桌面可编辑尺寸".into()));
+                            }
+                        }
+                        UiEvent::Refresh => {
+                            if !pending
+                                && let Some(handle) = screen_handle
+                                && let Ok(Some(hwnd)) = handle.update(cx, |_, w, _| native_id(w))
+                            {
+                                oxpin_system::floating::show(hwnd, false);
+                                pending = (channels.capture)(Instant::now());
+                                refreshing = pending;
+                                if !pending {
+                                    oxpin_system::floating::show(hwnd, true);
+                                }
+                            }
+                        }
                         UiEvent::Prepare => {
+                            if !pending {
+                                pins.suspend(false, cx);
+                                screen_handle = None;
+                            }
                             if surface.is_none() {
                                 surface = prepare(cx, channels.place_overlay).await;
                             }
@@ -131,7 +223,17 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                             if !pending && overlay.as_ref().and_then(WeakEntity::upgrade).is_none()
                             {
                                 quick_text = matches!(event, UiEvent::CaptureText(_));
+                                if config
+                                    .read()
+                                    .unwrap_or_else(|p| p.into_inner())
+                                    .hide_pins_on_capture
+                                {
+                                    pins.suspend(true, cx);
+                                }
                                 pending = (channels.capture)(start);
+                                if !pending {
+                                    pins.suspend(false, cx);
+                                }
                             }
                         }
                         UiEvent::RetrySnap(session) => {
@@ -167,6 +269,24 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                         }
                         UiEvent::Frame(frame, timing) => {
                             pending = false;
+                            let displays = oxpin_capture::Screen::monitors();
+                            if std::mem::take(&mut refreshing)
+                                && let Some(handle) = screen_handle
+                                && let Some(view) = overlay.as_ref().and_then(WeakEntity::upgrade)
+                            {
+                                let _ = handle.update(cx, |_, w, cx| {
+                                    let dims = (frame.width, frame.height);
+                                    view.update(cx, |ov, cx| {
+                                        ov.connect(channels.events.clone(), displays);
+                                        ov.replace(frame, timing, w, cx);
+                                    });
+                                    if !place_window(w, channels.place_overlay, Some(dims)) {
+                                        w.remove_window()
+                                    }
+                                    w.refresh();
+                                });
+                                continue;
+                            }
                             let snap = channels.snap_tx.clone();
                             let finish = channels.finish.clone();
                             let place = channels.place_overlay;
@@ -174,12 +294,15 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 surface = prepare(cx, channels.place_overlay).await;
                             }
                             let Some((handle, host)) = surface.take() else {
+                                pins.suspend(false, cx);
+                                editing = None;
                                 let _ = channels
                                     .events
                                     .try_send(UiEvent::Error("无法创建截图窗口".into()));
                                 continue;
                             };
                             let events = channels.events.clone();
+                            let pin_rect = editing.take();
                             let result = handle.update(cx, |_, window, cx| {
                                 let width = frame.width;
                                 let height = frame.height;
@@ -191,6 +314,12 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                     let mut view =
                                         OverlayWindow::new(frame, finish, snap, timing, window, cx);
                                     view.quick_text = quick_text;
+                                    view.magnifier =
+                                        config.read().unwrap_or_else(|p| p.into_inner()).magnifier;
+                                    view.connect(channels.events.clone(), displays);
+                                    if let Some(rect) = pin_rect {
+                                        view.start_pin_editor(rect, window, cx)
+                                    }
                                     view
                                 });
                                 host.update(cx, |host, cx| {
@@ -205,7 +334,10 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 Some(view.downgrade())
                             });
                             match result {
-                                Ok(Some(view)) => overlay = Some(view),
+                                Ok(Some(view)) => {
+                                    overlay = Some(view);
+                                    screen_handle = Some(handle);
+                                }
                                 Ok(None) => {
                                     let _ = channels
                                         .events
@@ -221,6 +353,16 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                         UiEvent::OpenSettings | UiEvent::Error(_) | UiEvent::CaptureFailed(_) => {
                             if matches!(event, UiEvent::CaptureFailed(_)) {
                                 pending = false;
+                                if refreshing && let Some(h) = screen_handle {
+                                    let _ = h.update(cx, |_, w, _| {
+                                        if let Some(id) = native_id(w) {
+                                            oxpin_system::floating::show(id, true)
+                                        }
+                                    });
+                                } else {
+                                    pins.suspend(false, cx)
+                                }
+                                refreshing = false;
                             }
                             if !settings.is_some_and(|h| {
                                 h.update(cx, |_, w, _| w.activate_window()).is_ok()

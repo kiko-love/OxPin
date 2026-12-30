@@ -2,7 +2,7 @@
 
 <div align="center">
 
-**Screenshot capture, annotation and on-device OCR for Windows**
+**Screen capture, floating pins, annotation and on-device OCR for Windows**
 
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#build-from-source)
 [![Rust](https://img.shields.io/badge/Rust-2024-B7410E?style=flat-square)](rust-toolchain.toml)
@@ -25,11 +25,21 @@ Hover over a chart and check the blue outline. Scroll up to expand the selection
 
 ![The selection follows the page views chart, leaving the adjacent traffic sources out](docs/images/snap.webp)
 
+Select across monitors. Drag a handle to resize, hold Space and drag to move, or use arrow keys to nudge by one physical pixel. Hold Ctrl or Shift with an arrow to expand or shrink that edge. Click the size label and type `1280x720`. Use `Tab` to toggle window snapping, `R` to recall a region, `F5` to refresh, `I` for the color picker and `C` to copy a HEX value.
+
 ### Point out a deadline
 
 Highlight a task, draw a box around the deadline and add an arrow. Adjust the color and stroke width in the toolbar. Press `Ctrl+Z` to undo. Double-click the selection or press `Ctrl+C` to copy. `Enter` saves a PNG and also copies it by default.
 
 ![A highlighted task and a red arrow pointing to a deadline on a dark project board](docs/images/markup.webp)
+
+Use `T` for text, `Ctrl+Enter` to confirm, `N` to number steps and `V` to select annotations. Move them with arrows, duplicate with `Ctrl+D`, change stacking order with `[` and `]` or press `Delete`. The additional tools include a ruler, spotlight and magnification.
+
+### Keep a reference on top
+
+Press `P` or `F3` to pin a selection. Outside capture, `F3` pins an image, text or a hex color from the clipboard. Drag to move, scroll to zoom, Ctrl-scroll for opacity or double-click for a thumbnail. Use `L` to lock, `T` for click-through, and the tray to restore mouse input. Assign groups with `1`–`9` and arrange from the tray. Press `Ctrl+Shift+F3` to toggle all pins.
+
+Press Space to annotate a flattened pin and `P` to create a new one. Use `E` to copy recognized text, `Ctrl+C` to copy the image, `Ctrl+S` to save or `Esc` to close.
 
 ### Copy event details from a ticket
 
@@ -37,7 +47,7 @@ Press `E` over a control or after selecting a region to review the recognized te
 
 ![A workshop ticket beside the editable text recognized by Windows OCR](docs/images/ocr.webp)
 
-OCR uses the original, unannotated selection. Screenshots and recognition stay on your device. The system clipboard and synced folders may retain copies. See [Privacy](PRIVACY.md) for storage locations and removal.
+During capture, OCR reads the selection with solid redactions applied. Blur, mosaic and other marks leave the underlying text available to OCR. Screenshots and recognition stay on your device. The system clipboard and synced folders may retain copies. See [Privacy](PRIVACY.md) for storage locations and removal.
 
 ### Customize the shortcuts and theme
 
@@ -48,7 +58,7 @@ Open settings (设置) from the tray to select a light, dark or system theme. If
 <sub>The example pages, data and ticket are fictional. The landscape is AI-generated. OxPin rendered the selection, annotations, toolbar and settings offscreen. Windows OCR read the ticket.</sub>
 
 > [!NOTE]
-> The current build targets Windows x64, uses a Simplified Chinese interface and captures the primary display only. Windows OCR needs an installed recognition language. Check small text, numbers and icons before sharing.
+> The current build targets Windows x64, uses a Simplified Chinese interface and captures across displays up to 16,384 pixels per axis and 100 million pixels total. Windows OCR needs an installed recognition language. Check small text, numbers and icons before sharing.
 
 ## Build from source
 
@@ -59,6 +69,8 @@ cargo run --release --locked -p oxpin -- --settings
 ```
 
 Rustup uses the version in [rust-toolchain.toml](rust-toolchain.toml). Run `.\target\release\oxpin.exe` without arguments to start in the system tray. Right-click the tray icon to open settings (设置) or quit (退出).
+
+Run `./scripts/Build-Portable.ps1` in PowerShell 7 to build a ZIP with the executable, source, license notices and a separate SHA-256 checksum in `dist`. Settings and history remain in your user profile.
 
 Saved images go to the OxPin folder in Pictures by default. You can change the location on the 保存 page.
 
