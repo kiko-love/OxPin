@@ -13,34 +13,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [OxPin, Probes]
+        app: [Compare]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify official portable package
-        if: matrix.app == 'Snipaste' || matrix.app == 'PixPin'
+      - name: Verify official portable packages
+        if: matrix.app == 'Compare'
         run: |
-          if ('${{ matrix.app }}' -eq 'Snipaste') {
-            $url = 'https://download.snipaste.com/archives/Snipaste-2.11.3-x64.zip'
-            $sha = 'CBF572E18A79C93F9A573BBCCAB2ED8566141759A0C656C768932F0FEDF94189'
-          } else {
-            $url = 'https://down.pixpin.cn/PixPin_win_3.7.4.8.zip'
-            $sha = '8B7DC241811CC79013DC0802571FC016B8A151C81A90C7990A3CF2696344A67A'
+          $packages = @(
+            @{ Name='Snipaste'; Url='https://download.snipaste.com/archives/Snipaste-2.11.3-x64.zip'; Sha='CBF572E18A79C93F9A573BBCCAB2ED8566141759A0C656C768932F0FEDF94189' }
+            @{ Name='PixPin'; Url='https://down.pixpin.cn/PixPin_win_3.7.4.8.zip'; Sha='8B7DC241811CC79013DC0802571FC016B8A151C81A90C7990A3CF2696344A67A' }
+          )
+          foreach ($pkg in $packages) {
+            $file = $pkg.Name + '.zip'
+            curl.exe -fsSL --connect-timeout 15 --max-time 150 --retry 1 -o $file $pkg.Url
+            if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $pkg.Sha) { throw 'Package integrity check failed' }
+            Expand-Archive $file -DestinationPath ("lab/" + $pkg.Name)
           }
-          curl.exe -fsSL --connect-timeout 15 --max-time 140 --retry 1 -o tool.zip $url
-          if ($LASTEXITCODE -or (Get-FileHash tool.zip).Hash -ne $sha) { throw 'Package integrity check failed' }
-          Expand-Archive tool.zip -DestinationPath lab
       - name: Get the pinned lab build from this repository
-        if: matrix.app == 'OxPin' || matrix.app == 'Probes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $runId = 52769008883
           $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
           if ($LASTEXITCODE -or $head -ne '807943089d4ebf332fb139ccbf747377500b712e') { throw 'Unexpected build revision' }
-          if ('${{ matrix.app }}' -eq 'OxPin') {
-            gh run download $runId -n release -D lab
+          if ('${{ matrix.app }}' -ne 'Probes') {
+            gh run download $runId -n release -D lab/OxPin
           } else {
             for ($i = 0; $i -lt 40; $i++) {
               $ready = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId/artifacts" --jq '.artifacts[]|select(.name=="probes").id'
@@ -52,7 +51,7 @@ jobs:
       - name: Isolated Windows UI
         env:
           LAB_RUNNER: ${{ runner.environment }}
-        run: ./scripts/lab/Run.ps1 -App ${{ matrix.app }} -Rounds 6
+        run: ./scripts/lab/Run.ps1 -App ${{ matrix.app }} -Rounds 8
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: failure()
         with:

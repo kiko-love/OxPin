@@ -25,7 +25,10 @@ class DesktopLab {
     delegate bool Callback(IntPtr h, IntPtr p);
     [DllImport("user32.dll")] static extern bool EnumWindows(Callback callback,IntPtr p);
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int L,T,R,B; }
+    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint period);
+    [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint period);
     static Form form;
+    static bool comparison;
     static string name;
     static int sw,sh;
     static readonly ManualResetEvent shown=new ManualResetEvent(false);
@@ -47,13 +50,17 @@ class DesktopLab {
     static void Key(byte k,bool up){keybd_event(k,(byte)MapVirtualKey(k,0),up?2:0,UIntPtr.Zero);}
     static void Checkpoint(string stage) {
         if(name==null)return;
-        using(var image=Grab(50,40,720,505))image.Save("fixture-"+stage+".png",ImageFormat.Png);
+        using(var image=Grab(50,40,720,505))image.Save("fixture-"+name+"-"+stage+".png",ImageFormat.Png);
         Console.WriteLine("CHECK {0} visible={1} focused={2}",stage,Overlay(),IsApp(GetForegroundWindow()));
     }
-    static void Press(byte key,bool ctrl){
-        if(ctrl){Key(17,false);Thread.Sleep(6);}
+    static Stopwatch Trigger(){
+        bool ctrl=name=="PixPin";
+        byte key=ctrl?(byte)49:(comparison && name=="OxPin"?(byte)120:(byte)112);
+        if(ctrl){Key(17,false);Thread.Sleep(20);}
+        Stopwatch start=Stopwatch.StartNew();
         Key(key,false);Thread.Sleep(12);Key(key,true);
-        if(ctrl){Thread.Sleep(6);Key(17,true);}
+        if(ctrl)Key(17,true);
+        return start;
     }
     static void Click(bool drag){
         if(drag){SetCursorPos(85,115);Thread.Sleep(30);}
@@ -66,8 +73,12 @@ class DesktopLab {
         mouse_event(down,0,0,0,UIntPtr.Zero);Thread.Sleep(12);
         mouse_event(up,0,0,0,UIntPtr.Zero);
     }
-    static void DoubleClick() {
-        MouseClick(2,4);Thread.Sleep(32);MouseClick(2,4);
+    static Stopwatch CopyTrigger() {
+        MouseClick(2,4);
+        Thread.Sleep(42);
+        Stopwatch latency=Stopwatch.StartNew();
+        MouseClick(2,4);
+        return latency;
     }
     static bool IsApp(IntPtr hwnd) {
         int pid;GetWindowThreadProcessId(hwnd,out pid);
@@ -110,7 +121,9 @@ class DesktopLab {
             if(!initial || Overlay()){
                 int[] now=View();
                 // Suppress a blank or unpainted swap chain and cursor-size noise.
-                if((now[10*555+28]&0xffffff)!=0 && CountDiff(prev,now)>120)return Time(timer);
+                int marker=now[60*555+10];
+                int blue=marker&255, red=(marker>>16)&255;
+                if(blue>red+30 && CountDiff(prev,now)>120)return Time(timer);
             }
             Thread.Sleep(2);
         }
@@ -138,8 +151,7 @@ class DesktopLab {
         using(var golden=Grab(bx,by,bw+1,bh+1))inclusive=Pixels(golden);
         using(var golden=Grab(bx,by,bw,bh))expected=Pixels(golden);
         int[] before=View();
-        Stopwatch timer=Stopwatch.StartNew();
-        if(name=="PixPin")Press(49,true);else Press(112,false);
+        Stopwatch timer=Trigger();
         double open=VisibleChange(timer,before,true);
         double move=-1,copy=-1,total=-1;
         int width=0,height=0,errors=-1;
@@ -166,8 +178,7 @@ class DesktopLab {
                 if(drag){SetCursorPos(322,262);Thread.Sleep(45);}
                 else Thread.Sleep(550);
                 uint old=GetClipboardSequenceNumber();
-                Stopwatch latency=Stopwatch.StartNew();
-                DoubleClick();
+                Stopwatch latency=CopyTrigger();
                 while(latency.ElapsedMilliseconds<2200){
                     using(var image=ReadImage(old)){
                         if(image!=null){
@@ -204,11 +215,20 @@ class DesktopLab {
         Focus();
         using(var img=Grab(97,130,8,8))if(img.GetPixel(1,1).ToArgb()!=Color.FromArgb(56,92,187).ToArgb())throw new Exception("Desktop pixel self-test failed");
         Console.WriteLine("app,index,mode,open,hover,copy,total,width,height,different");
-        Checkpoint("fixture");
-        Measure(0,"drag");
-        for(int i=1;i<=n;i++)Measure(i,"drag");
-        for(int i=1;i<=Math.Max(2,n/2);i++)Measure(i,"snap");
-        for(int i=1;i<=Math.Max(1,n/4);i++)Measure(i,"cancel");
+        comparison=name=="Compare";
+        string[] tools=comparison?new[]{"Snipaste","OxPin","PixPin"}:new[]{name};
+        if(timeBeginPeriod(1)!=0)throw new Exception("Timer unavailable");
+        try {
+            foreach(string app in tools){name=app;Measure(0,"drag");}
+            foreach(string mode in new[]{"drag","snap","cancel"}){
+                int rounds=mode=="drag"?n:(mode=="snap"?Math.Max(3,n/2):Math.Max(2,n/4));
+                for(int i=1;i<=rounds;i++)
+                    for(int j=0;j<tools.Length;j++){
+                        name=tools[(i+j)%tools.Length];
+                        Measure(i,mode);
+                    }
+            }
+        } finally {timeEndPeriod(1);}
         return 0;
     }
 }

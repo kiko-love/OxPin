@@ -1,5 +1,5 @@
 #Requires -Version 7
-param([ValidateSet('PixPin','Snipaste','OxPin','Probes')][string]$App, [int]$Rounds=2)
+param([ValidateSet('PixPin','Snipaste','OxPin','Probes','Compare')][string]$App, [int]$Rounds=2)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:LAB_RUNNER -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:GITHUB_REF -ne 'refs/heads/bench/desktop-v020') {
@@ -28,18 +28,36 @@ if ($App -eq 'Probes') {
     if ($failed.Count) { throw "Failed probes $failed" }
     exit 0
 }
-$exe=(Get-ChildItem lab -File -Recurse -Filter "$App.exe" | Select-Object -First 1).FullName
-if (!$exe) {throw "Missing test binary"}
-"$App $((Get-Item $exe).VersionInfo.ProductVersion)"
-$env:OXPIN_METRICS = '1'
-$proc=Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe -Parent) -PassThru -WindowStyle Hidden -RedirectStandardError "$dir/$App.err"
-Start-Sleep -Seconds $(if ($App -eq 'PixPin'){24}else{6})
-if ($proc.HasExited) {Get-Content "$dir/$App.err" -Tail 12;throw "$App exited with $($proc.ExitCode)"}
+$tools = @($App)
+if ($App -eq 'Compare') {
+    # The VM is disposable. Reserve a distinct unmodified key for each utility.
+    $folder = Join-Path $env:APPDATA 'OxPin'
+    [void][IO.Directory]::CreateDirectory($folder)
+    $path = Join-Path $folder 'config.json'
+    if (Test-Path $path) {throw 'Expected a fresh OxPin profile'}
+    '{"hotkeyCapture":"F9"}' | Set-Content -LiteralPath $path -Encoding utf8NoBOM
+    $tools=@('PixPin','Snipaste','OxPin')
+}
+$running=@()
+foreach ($tool in $tools) {
+    $exe=(Get-ChildItem lab -File -Recurse -Filter "$tool.exe" | Select-Object -First 1).FullName
+    if (!$exe) {throw "Missing test binary $tool"}
+    "$tool $((Get-Item $exe).VersionInfo.ProductVersion)"
+    if ($tool -eq 'OxPin' -and $App -ne 'Compare') {$env:OXPIN_METRICS='1'}
+    $running+=Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe -Parent) -PassThru -WindowStyle Hidden -RedirectStandardError "$dir/$tool.err"
+    Start-Sleep -Seconds 2
+}
+Start-Sleep -Seconds $(if ($tools -contains 'PixPin'){24}else{6})
+foreach ($proc in $running) {
+    if ($proc.HasExited) {throw "Tool exited with $($proc.ExitCode)"}
+}
 $results = & $hostPath $App $Rounds | ForEach-Object {Write-Host $_; $_}
 if ($App -eq 'OxPin') {Get-Content "$dir/$App.err" -Tail 32}
 if ($LASTEXITCODE) { throw "Test harness failed with $LASTEXITCODE" }
 $samples = @($results | Where-Object {$_ -like 'SAMPLE *'} | ForEach-Object {$_.Substring(7)} |
     ConvertFrom-Csv -Header app,index,mode,open,hover,copy,total,width,height,different)
-$good = @($samples | Where-Object { $_.mode -eq 'drag' -and [int]$_.index -gt 0 -and [int]$_.different -ge 0 })
-"Successful drags $($good.Count) / $Rounds"
-if (!$good.Count) {throw 'No matching clipboard samples'}
+foreach ($tool in $tools) {
+    $good = @($samples | Where-Object { $_.app -eq $tool -and $_.mode -eq 'drag' -and [int]$_.index -gt 0 -and [int]$_.different -eq 0 })
+    "$tool pixel-exact drags $($good.Count) / $Rounds"
+    if (!$good.Count) {throw "No matching clipboard samples for $tool"}
+}
