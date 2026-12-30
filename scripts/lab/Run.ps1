@@ -143,7 +143,7 @@ button{width:200px;height:90px;border:0;padding:0;background:$ink;color:white;fo
         & $hostPath scenes "chrome-$profileIndex" $chrome.MainWindowHandle.ToInt64()
         if ($LASTEXITCODE) { $browserErrors++ }
     }
-    if ($App -eq 'Outline') { Get-Content "$dir/OxPin.err" -Tail 32 }
+    if ($App -eq 'Outline') { Get-Content "$dir/OxPin.err" -Tail 120 }
     if ($browserErrors -or $explorerResult) {throw "Fixture errors explorer=$explorerResult browser=$browserErrors"}
     exit 0
 }

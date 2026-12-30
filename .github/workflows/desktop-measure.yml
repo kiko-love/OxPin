@@ -36,9 +36,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $runId = 52789047274
+          $runId = 52791759320
           $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
-          if ($LASTEXITCODE -or $head -ne '62a0216403b1ad6ee7d0d5bd92c66ce0e967cbd4') { throw 'Unexpected build revision' }
+          if ($LASTEXITCODE -or $head -ne '33bcec1ab6a11f1ec6b60cb6c726e200fe1c8b23') { throw 'Unexpected build revision' }
           $isProbe = '${{ matrix.app }}' -eq 'Probes'
           $artifact = if ($isProbe) { 'probes' } else { 'release' }
           $out = if ($isProbe) { 'probes' } else { 'lab/OxPin' }
