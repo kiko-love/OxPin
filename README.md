@@ -18,11 +18,14 @@
 
 ## 获取 OxPin
 
-OxPin 运行在 Windows x64 上，界面为简体中文。查看 [GitHub Releases](https://github.com/kiko-love/OxPin/releases) 获取发布版本。首个版本发布前，可以从 [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain) 试用主分支构建。
+OxPin 运行在 Windows x64 上，界面为简体中文。
 
-1. 登录 GitHub，打开最近一次成功的 `main` 构建。在页面底部 **Artifacts** 下载 `OxPin-windows-x64`。
-2. 解压下载文件，得到便携包和同名的 `.sha256` 校验文件。再次解压 `OxPin-…-windows-x64.zip`，保留 `models` 文件夹。
-3. 运行 `OxPin.exe`。右键系统托盘中的 OxPin 图标可打开设置、查看可用快捷键或退出。
+- **发布版本**可在 [GitHub Releases](https://github.com/kiko-love/OxPin/releases) 的 **Assets** 中下载 `OxPin-…-windows-x64.zip` 和同名的 `.sha256` 校验文件。
+- **首发前或试用最新改动**，登录 GitHub，打开 [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain) 最近一次成功的 `main` 构建。在 **Artifacts** 中下载 `OxPin-windows-x64`，解压一层即可得到上述两个文件。
+
+完整解压便携包，保留 `OxPin.exe` 旁的 `models` 文件夹。运行 `OxPin.exe` 后，右键系统托盘中的 OxPin 图标可打开设置、查看快捷键或退出。
+
+如果启动时提示缺少 `VCRUNTIME140.dll`，请安装微软提供的 [Visual C++ v14 运行库（x64）](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170) 后重试。
 
 <details>
 <summary>如何核对便携包的 SHA-256</summary>

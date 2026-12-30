@@ -18,11 +18,14 @@
 
 ## Get OxPin
 
-OxPin runs on Windows x64 with a Simplified Chinese interface. Find published builds on [GitHub Releases](https://github.com/kiko-love/OxPin/releases). Until the first release, you can try a build from [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain).
+OxPin runs on Windows x64 with a Simplified Chinese interface.
 
-1. Sign in to GitHub and open the latest successful run on `main`. Download `OxPin-windows-x64` under **Artifacts**.
-2. Extract the download to find the portable ZIP and its `.sha256` file. Extract `OxPin-…-windows-x64.zip` and keep the `models` folder beside the executable.
-3. Run `OxPin.exe`. Right-click the OxPin tray icon for settings, active shortcuts or the exit command.
+- **Published builds** include `OxPin-…-windows-x64.zip` and its `.sha256` checksum under **Assets** on [GitHub Releases](https://github.com/kiko-love/OxPin/releases).
+- **Before the first release or to try the latest changes**, sign in to GitHub and open the latest successful `main` run in [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain). Download `OxPin-windows-x64` under **Artifacts** and extract it to get both files.
+
+Extract the entire portable ZIP and keep the `models` folder beside `OxPin.exe`. Run `OxPin.exe` and right-click its tray icon for settings, active shortcuts or the exit command.
+
+If Windows reports a missing `VCRUNTIME140.dll`, install Microsoft's [Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) and try again.
 
 <details>
 <summary>Check the portable ZIP's SHA-256</summary>
