@@ -208,6 +208,9 @@ fn render_offscreen() {
                             );
                             assert!(ov.selection.is_none());
                             let at = ov.picker.requested.unwrap();
+                            // A slow first UIA query must still resolve the same click.
+                            ov.pending_click.as_mut().unwrap().0 -=
+                                std::time::Duration::from_millis(270);
                             let row = region(218., 266., 674., 64.);
                             ov.set_snap(at, vec![row], cx);
                             assert_eq!(ov.selection, Some(row.rect(scale)));

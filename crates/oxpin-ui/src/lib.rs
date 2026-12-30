@@ -139,6 +139,7 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
             let mut settings: Option<AnyWindowHandle> = None;
             let mut overlay: Option<WeakEntity<OverlayWindow>> = None;
             let mut pending = false;
+            let mut prefetched = None;
             let mut quick_text = false;
             let mut surface = None;
             let mut pins = pin::Manager::default();
@@ -259,7 +260,13 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                     })
                                     .detach();
                             }
-                            if let Some(view) = overlay.as_ref().and_then(WeakEntity::upgrade) {
+                            if pending {
+                                // GDI and discovery run concurrently. Retain an early result
+                                // for the first visible frame of this exact capture.
+                                prefetched = Some((session, at, regions));
+                            } else if let Some(view) =
+                                overlay.as_ref().and_then(WeakEntity::upgrade)
+                            {
                                 view.update(cx, |ov, cx| {
                                     if ov.session == session {
                                         ov.set_snap(at, regions, cx);
@@ -269,6 +276,9 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                         }
                         UiEvent::Frame(frame, timing) => {
                             pending = false;
+                            let early = prefetched
+                                .take()
+                                .filter(|(start, _, _)| *start == timing.start);
                             let displays = oxpin_capture::Screen::monitors();
                             if std::mem::take(&mut refreshing)
                                 && let Some(handle) = screen_handle
@@ -279,6 +289,9 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                     view.update(cx, |ov, cx| {
                                         ov.connect(channels.events.clone(), displays);
                                         ov.replace(frame, timing, w, cx);
+                                        if let Some((_, at, regions)) = early {
+                                            ov.set_snap(at, regions, cx);
+                                        }
                                     });
                                     if !place_window(w, channels.place_overlay, Some(dims)) {
                                         w.remove_window()
@@ -319,6 +332,8 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                     view.connect(channels.events.clone(), displays);
                                     if let Some(rect) = pin_rect {
                                         view.start_pin_editor(rect, window, cx)
+                                    } else if let Some((_, at, regions)) = early {
+                                        view.set_snap(at, regions, cx);
                                     }
                                     view
                                 });

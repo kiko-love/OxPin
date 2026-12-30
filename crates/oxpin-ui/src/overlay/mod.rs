@@ -243,7 +243,7 @@ impl OverlayWindow {
         }
         if self.picker.requested == Some(at)
             && let Some((when, scale)) = self.pending_click.take()
-            && when.elapsed() < std::time::Duration::from_millis(200)
+            && when.elapsed() < std::time::Duration::from_millis(500)
             && let Some(hit) = self.picker.current()
         {
             self.select(hit.rect(scale), scale, cx);

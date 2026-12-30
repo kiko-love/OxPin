@@ -186,12 +186,25 @@ fn window_at(point: POINT) -> Option<(HWND, SnapRect)> {
     None
 }
 
+// Leaf HWND controls already expose their final physical rectangle. Querying
+// their complete UIA ancestor tree first can delay a cold click substantially.
+fn native_leaf(class: &str) -> bool {
+    let kind = class
+        .strip_prefix("WindowsForms10.")
+        .and_then(|s| s.split('.').next())
+        .unwrap_or(class);
+    ["Button", "Edit", "Static"]
+        .iter()
+        .any(|item| kind.eq_ignore_ascii_case(item))
+}
+
 fn native_children(
     mut hwnd: HWND,
     mut parent: SnapRect,
     point: POINT,
     regions: &mut Vec<SnapRect>,
-) {
+) -> bool {
+    let root = hwnd;
     for _ in 0..SEARCH_MAX_DEPTH {
         let mut local = point;
         let mut rect = RECT::default();
@@ -217,6 +230,13 @@ fn native_children(
         hwnd = child;
         parent = bounds;
     }
+    if hwnd == root {
+        return false;
+    }
+    let mut class = [0u16; 128];
+    // SAFETY: the provided buffer is valid for this synchronous query.
+    let n = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
+    native_leaf(&String::from_utf16_lossy(&class[..n]))
 }
 
 struct Controls {
@@ -425,7 +445,9 @@ fn hit_window(
 ) -> Vec<SnapRect> {
     let point = POINT { x: at[0], y: at[1] };
     let mut regions = vec![window];
-    native_children(hwnd, window, point, &mut regions);
+    if native_children(hwnd, window, point, &mut regions) {
+        return ordered(regions);
+    }
     snapshot.load(session, hwnd, window, || {
         controls
             .and_then(|c| c.rectangles(hwnd, window).ok())
@@ -449,6 +471,28 @@ mod tests {
         SnapRect { x, y, w, h }
     }
 
+    #[test]
+    fn only_explicit_leaf_control_classes_skip_a_cold_tree_walk() {
+        for name in [
+            "WindowsForms10.BUTTON.app.0.123",
+            "Edit",
+            "STATIC",
+            "Button",
+        ] {
+            assert!(native_leaf(name));
+        }
+        for name in [
+            "WindowsForms10.Window.8.app",
+            "Chrome_RenderWidgetHostHWND",
+            "Qt6QWindowIcon",
+            "SHELLDLL_DefView",
+            "SysListView32",
+            "ButtonContainer",
+            "",
+        ] {
+            assert!(!native_leaf(name));
+        }
+    }
     #[test]
     fn uia_cache_request_is_valid_without_accessing_the_desktop() {
         std::thread::spawn(|| {
