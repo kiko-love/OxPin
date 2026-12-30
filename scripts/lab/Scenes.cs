@@ -29,12 +29,12 @@ partial class DesktopLab {
         if(!command.IsEmpty){Console.WriteLine("Reference: toolbar button");return command;}
         throw new Exception("No visible reference control");
     }
-    static Rectangle PageButton(){
+    static Rectangle PageButton(int profile){
         // Detect the CSS rectangle independently of Chromium's accessibility state.
         using(var bmp=Grab(0,0,sw,sh)){
             int[] data=Pixels(bmp);
             int l=sw,t=sh,r=0,b=0;
-            for(int i=0;i<data.Length;i++)if((data[i]&0xffffff)==0x1362b7){
+            for(int i=0;i<data.Length;i++)if((data[i]&0xffffff)==0x1362b7+profile){
                 l=Math.Min(l,i%sw);r=Math.Max(r,i%sw);
                 t=Math.Min(t,i/sw);b=Math.Max(b,i/sw);
             }
@@ -83,13 +83,16 @@ partial class DesktopLab {
         comparison=true;
         SetForegroundWindow(hwnd);Thread.Sleep(800);
         if(GetForegroundWindow()!=hwnd)throw new Exception("Cannot focus application fixture");
-        Rectangle box=scene=="chrome"?PageButton():Header(hwnd);
+        bool browser=scene.StartsWith("chrome-");
+        int offset=browser?int.Parse(scene.Substring(7)):0;
+        Rectangle box=browser?PageButton(offset):Header(hwnd);
         Console.WriteLine("Target {0} {1}",scene,box);
         string[] tools={"OxPin","PixPin","Snipaste"};
         if(timeBeginPeriod(1)!=0)throw new Exception("Timer unavailable");
         try{
-            for(int i=0;i<10;i++)for(int j=0;j<tools.Length;j++){
-                name=tools[(i+j)%tools.Length];
+            for(int i=0;i<(browser?4:10);i++)for(int j=0;j<tools.Length;j++){
+                name=tools[(offset+i+j)%tools.Length];
+                if(browser && i==0 && j==0)Console.WriteLine("FIRST {0} {1}",scene,name);
                 Scene(scene,hwnd,box,i+1,(i%2==0)?90:520);
             }
         }finally{timeEndPeriod(1);}

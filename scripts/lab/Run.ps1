@@ -103,26 +103,34 @@ if ($App -eq 'Scenes') {
     Start-Sleep -Seconds 2
     & $hostPath scenes explorer $window.HWND
     $explorerResult=$LASTEXITCODE
-    $page = Join-Path $dir 'fixture.html'
-    @"
+    # Use fresh Chromium processes and rotate which tool encounters a cold page.
+    $browserErrors = 0
+    foreach ($profileIndex in 0..2) {
+        $page = Join-Path $dir "fixture-$profileIndex.html"
+        $ink = '#{0:x6}' -f (0x1362b7 + $profileIndex)
+        @"
 <!doctype html><meta charset="utf-8"><title>Review tasks</title>
 <style>body{font:18px Segoe UI;margin:45px;background:#edf3fa}
-button{width:200px;height:90px;border:0;padding:0;background:#1362b7;color:white;font:18px Segoe UI}</style>
+button{width:200px;height:90px;border:0;padding:0;background:$ink;color:white;font:18px Segoe UI}</style>
 <h1>Quarterly report</h1><p>12 items ready to review</p><button>Review</button>
 "@ | Set-Content $page -Encoding utf8NoBOM
-    $browser = Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe'
-    $browserArgs = @('--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking',"--user-data-dir=$dir/temporary-profile",'--new-window',([uri]::new($page).AbsoluteUri))
-    Write-Host "Testing Chrome $((Get-Item $browser).VersionInfo.ProductVersion)"
-    Start-Process -FilePath $browser -ArgumentList $browserArgs -WindowStyle Normal
-    foreach ($i in 1..25) {
-        Start-Sleep -Seconds 1
-        $chrome = Get-Process -Name chrome -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
-        if ($chrome) {break}
+        $browser = Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe'
+        $browserArgs = @('--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking',"--user-data-dir=$dir/temporary-profile-$profileIndex",'--new-window',([uri]::new($page).AbsoluteUri))
+        Write-Host "Testing Chrome $((Get-Item $browser).VersionInfo.ProductVersion)"
+        $previous = @(Get-Process -Name chrome -ErrorAction SilentlyContinue | ForEach-Object Id)
+        Start-Process -FilePath $browser -ArgumentList $browserArgs -WindowStyle Normal
+        foreach ($i in 1..25) {
+            Start-Sleep -Seconds 1
+            $chrome = Get-Process -Name chrome -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowHandle -ne 0 -and $_.Id -notin $previous } | Select-Object -First 1
+            if ($chrome) {break}
+        }
+        if (!$chrome) {throw "Missing browser window"}
+        Start-Sleep -Seconds 4
+        & $hostPath scenes "chrome-$profileIndex" $chrome.MainWindowHandle.ToInt64()
+        if ($LASTEXITCODE) { $browserErrors++ }
     }
-    if (!$chrome) {throw "Missing browser window"}
-    Start-Sleep -Seconds 4
-    & $hostPath scenes chrome $chrome.MainWindowHandle.ToInt64()
-    if ($LASTEXITCODE -or $explorerResult) {throw "Fixture errors explorer=$explorerResult browser=$LASTEXITCODE"}
+    if ($browserErrors -or $explorerResult) {throw "Fixture errors explorer=$explorerResult browser=$browserErrors"}
     exit 0
 }
 $results = & $hostPath $App $Rounds | ForEach-Object {Write-Host $_; $_}
