@@ -25,6 +25,35 @@ if ($App -eq 'Probes') {
         $output | ForEach-Object {Write-Host $_}
         if ($LASTEXITCODE -or !($output -match '1 passed') -or ($test -eq 'real_window_geometry' -and !($output -match 'controls=[1-9]'))) { $failed+=$test }
     }
+    function Test-WindowGeometry([string]$Name) {
+        Start-Sleep -Seconds 4
+        $ids = @(Get-Process -Name $Name -ErrorAction SilentlyContinue | ForEach-Object Id)
+        if (!$ids.Count) { throw "$Name did not start" }
+        $env:OXPIN_PROBE_PID = $ids -join ','
+        "UIA sample $Name"
+        $output = & "probes/oxpin_system.exe" real_window_geometry --ignored --nocapture --test-threads=1 2>&1
+        $output | ForEach-Object {Write-Host $_}
+        if ($LASTEXITCODE -or !($output -match 'controls=[1-9]')) {throw "No UIA controls sampled for $Name"}
+    }
+    # Only display these test targets inside the disposable GitHub-hosted guest.
+    $samples = Join-Path $dir 'Reports'
+    [void][IO.Directory]::CreateDirectory($samples)
+    foreach ($i in 1..12) {"Sample row $i" | Set-Content (Join-Path $samples "report-$i.txt")}
+    $shell=New-Object -ComObject Shell.Application
+    $shell.Open($samples)
+    Test-WindowGeometry explorer
+    $page = Join-Path $dir 'fixture.html'
+    @"
+<!doctype html><meta charset="utf-8"><title>Project checklist</title>
+<style>body {font:16px Segoe UI; background:#edf3fa; margin:36px} button,input {padding:12px; margin:6px} </style>
+<h1>Project checklist</h1><label>Version <input value="0.2.0"></label>
+<button>Start review</button><p>Recent changes</p>
+<script>for(let i=0;i<12;i++){const b=document.createElement('button');b.textContent='Task '+(i+1);document.body.appendChild(b);}</script>
+"@ | Set-Content $page -Encoding utf8NoBOM
+    $browser = Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe'
+    $browserArgs = @('--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking',"--user-data-dir=$dir/temporary-profile","--app=$([uri]::new($page).AbsoluteUri)")
+    Start-Process -FilePath $browser -ArgumentList $browserArgs -WindowStyle Normal
+    Test-WindowGeometry chrome
     if ($failed.Count) { throw "Failed probes $failed" }
     exit 0
 }
