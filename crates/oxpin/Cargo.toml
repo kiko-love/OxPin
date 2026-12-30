@@ -13,7 +13,7 @@ arboard = "3.6.1"
 dirs = "7.0.0"
 global-hotkey = "0.8.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-muda = "0.21.2"
+muda.workspace = true
 oxpin-annotate = { version = "0.1.0", path = "../oxpin-annotate" }
 oxpin-capture = { version = "0.1.0", path = "../oxpin-capture" }
 oxpin-config = { version = "0.1.0", path = "../oxpin-config" }
