@@ -9,16 +9,16 @@ permissions:
 jobs:
   crop:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Verify and download the same native tests as the desktop measurements
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $runId = 52776943738
+          $runId = 52785137992
           $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
-          if ($LASTEXITCODE -or $head -ne 'b62fe0c23a0d4a264da138af773ba8c0bb3355db') { throw 'Unexpected build revision' }
-          foreach ($attempt in 1..40) {
+          if ($LASTEXITCODE -or $head -ne 'b73abced399f7d0f68fec27f00144c6871d7be01') { throw 'Unexpected build revision' }
+          foreach ($attempt in 1..76) {
             $ready = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId/artifacts" --jq '.artifacts[].name'
             if ($ready -contains 'probes') { break }
             Start-Sleep -Seconds 15
@@ -31,3 +31,20 @@ jobs:
             & ./probes/oxpin_capture.exe synthetic_ --ignored --nocapture --test-threads=1
             if ($LASTEXITCODE) { throw "Memory benchmark failed" }
           }
+      - name: Benchmark cached hit testing and hidden rendering
+        run: |
+          & ./probes/oxpin_system.exe synthetic_hit_timings --ignored --nocapture --test-threads=1
+          if ($LASTEXITCODE) { throw 'Hit testing benchmark failed' }
+          foreach ($test in 'continuous_annotation_frames', 'synthetic_first_frame') {
+            & ./probes/oxpin_ui.exe $test --ignored --nocapture --test-threads=1
+            if ($LASTEXITCODE) { throw "$test failed" }
+          }
+  export:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check annotated 1080p and 4K PNG round trips
+        run: cargo test --release --locked -p oxpin synthetic_export -- --ignored --nocapture --test-threads=1
