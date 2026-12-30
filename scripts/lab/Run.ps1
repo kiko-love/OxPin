@@ -97,7 +97,9 @@ foreach ($proc in $running) {
 }
 if ($App -eq 'Quick') {
     & $hostPath Quick 24
-    if ($LASTEXITCODE) { throw "Quick OCR failed" }
+    $failed=$LASTEXITCODE
+    Get-Content "$dir/OxPin.err" -Tail 20
+    if ($failed) { throw "Quick OCR failed" }
     exit 0
 }
 if ($App -in 'Scenes','Outline') {
@@ -141,6 +143,7 @@ button{width:200px;height:90px;border:0;padding:0;background:$ink;color:white;fo
         & $hostPath scenes "chrome-$profileIndex" $chrome.MainWindowHandle.ToInt64()
         if ($LASTEXITCODE) { $browserErrors++ }
     }
+    if ($App -eq 'Outline') { Get-Content "$dir/OxPin.err" -Tail 32 }
     if ($browserErrors -or $explorerResult) {throw "Fixture errors explorer=$explorerResult browser=$browserErrors"}
     exit 0
 }

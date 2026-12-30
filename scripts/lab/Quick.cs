@@ -80,7 +80,11 @@ partial class DesktopLab {
                 Console.WriteLine("QUICK {0},{1},{2},{3},{4},{5}",i,open,Time(release),Time(total),!String.IsNullOrEmpty(actual),ok);
                 if(i>0 && ok)exact++;
                 if(i>0 && !String.IsNullOrEmpty(actual))readable++;
-                if(String.IsNullOrEmpty(actual))throw new Exception("No new clipboard text");
+                if(String.IsNullOrEmpty(actual)){
+                    Checkpoint("quick-timeout");
+                    Console.WriteLine("Clipboard changed={0} unicode={1}",GetClipboardSequenceNumber()!=old,IsClipboardFormatAvailable(13));
+                    throw new Exception("No new clipboard text");
+                }
                 Thread.Sleep(450);
             }
         }finally{timeEndPeriod(1);}

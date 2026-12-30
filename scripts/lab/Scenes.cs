@@ -117,7 +117,12 @@ partial class DesktopLab {
                 do {
                     samples++;
                     if(OutlinePainted(box))break;
-                    if(timer.ElapsedMilliseconds>2000)throw new Exception("Missing target outline for "+scene);
+                    if(timer.ElapsedMilliseconds>2000){
+                        Checkpoint("outline-"+scene);
+                        Console.WriteLine("Missing box {0} after {1} samples",box,samples);
+                        if(Overlay())MouseClick(8,16);
+                        throw new Exception("Missing target outline for "+scene);
+                    }
                     Thread.Sleep(2);
                 }while(true);
                 Console.WriteLine("OUTLINE {0},{1},{2},{3}",scene,i,Time(timer),samples);
