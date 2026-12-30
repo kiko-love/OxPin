@@ -44,6 +44,17 @@ Remove-Item Env:OXPIN_PREVIEW_DIR
 
 导出基准在 1080p 和 4K 合成图上叠加七种标注并在内存编码 PNG，分别计时，首次解码后逐像素比对。未写入剪贴板或图片目录。内存 DIB 基准包含 GDI 复制和通道处理，未访问真实桌面。控件基准只测缓存的合成矩形，未调用应用的辅助功能提供者。首帧基准含合成图生成和 GPU 读回，未计入热键、真实桌面取图和屏幕出画。各阶段独立计时，不能相加推算端到端延迟。
 
+## 小字识别回归
+
+在安装简体中文 OCR 语言包、微软雅黑、Segoe UI 和 Consolas 的 Windows 上，以下命令生成 96 张虚构的短文本图片。按测试文本区分调参集和验证集，每组 12 条不同文字，各有四种字号和背景组合。评分忽略空白，保留大小写、数字和标点。字符错误率为累计编辑距离除以参考字符总数。不同字体、系统识别包和渲染方式可能会影响结果。
+
+```powershell
+./scripts/New-OcrSamples.ps1
+$env:OXPIN_OCR_FIXTURES = (Resolve-Path target/ocr-fixtures).Path
+cargo test --release --locked -p oxpin-ocr --lib labeled_text -- --ignored --nocapture
+Remove-Item Env:OXPIN_OCR_FIXTURES
+```
+
 ## 控件吸附
 
 只选择你有权测试的窗口。用任务管理器确认目标的进程号，运行时输入。测试查询可见窗口的控件类型和几何边界，不移动光标，也不读取控件文字。

@@ -28,7 +28,7 @@ try {
         }
         # Include the corresponding sources, even for a local build before the first commit.
         $files = @('Cargo.lock','Cargo.toml','rust-toolchain.toml','about.toml','deny.toml','LICENSE',
-            'scripts/Update-Notices.ps1','scripts/Build-Portable.ps1','THIRD-PARTY-NOTICES.txt')
+            'scripts/Update-Notices.ps1','scripts/New-OcrSamples.ps1','scripts/Build-Portable.ps1','THIRD-PARTY-NOTICES.txt')
         foreach ($package in $metadata.packages) {
             $files += [IO.Path]::GetRelativePath($PWD, $package.manifest_path)
             $src = Join-Path (Split-Path -Parent $package.manifest_path) 'src'

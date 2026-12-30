@@ -45,7 +45,43 @@ fn normalize(text: &str) -> String {
         result.push(ch);
         prev = Some(ch);
     }
-    result
+    normalize_shortcuts(result)
+}
+
+// Correct common I/l/1 confusions only in recognizable shortcut chords.
+// Never rewrite amounts, identifiers or arbitrary English words.
+fn normalize_shortcuts(text: String) -> String {
+    if !text.contains('+') {
+        return text;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut tail = text.as_str();
+    while let Some((left, right)) = tail.split_once('+') {
+        let trimmed = left.trim_end_matches(' ');
+        let start = trimmed
+            .trim_end_matches(|ch: char| ch.is_ascii_alphanumeric() || ch == '_')
+            .len();
+        let modifier = match &trimmed[start..] {
+            "CtrI" | "Ctr1" | "Ctrl" => "Ctrl",
+            "AIt" | "A1t" | "Alt" => "Alt",
+            "ShIft" | "Shift" => "Shift",
+            "Win" => "Win",
+            _ => "",
+        };
+        let key = right.trim_start_matches(' ');
+        if !modifier.is_empty() && key.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+            out.push_str(&trimmed[..start]);
+            out.push_str(modifier);
+            out.push('+');
+            tail = key;
+        } else {
+            out.push_str(left);
+            out.push('+');
+            tail = right;
+        }
+    }
+    out.push_str(tail);
+    out
 }
 
 fn prepare(rgba: &[u8], width: u32, height: u32, max: u32) -> Result<GrayImage, String> {
@@ -73,11 +109,17 @@ fn prepare(rgba: &[u8], width: u32, height: u32, max: u32) -> Result<GrayImage, 
         }
     }
     let src = GrayImage::from_raw(width, height, bytes).ok_or("选区尺寸无效")?;
-    let factor = (max as f32 / width.max(height) as f32).min(if height < 700 && width <= 1800 {
+    // Crops of a small label often have glyphs below the engine's reliable
+    // size. Keep the more expensive cubic filter bounded to small strips.
+    let small = height <= 52 && width <= 1200;
+    let preferred = if small {
+        3.
+    } else if height < 700 && width <= 1800 {
         1.75
     } else {
         1.
-    });
+    };
+    let factor = (max as f32 / width.max(height) as f32).min(preferred);
     if factor == 1. {
         return Ok(src);
     }
@@ -86,7 +128,11 @@ fn prepare(rgba: &[u8], width: u32, height: u32, max: u32) -> Result<GrayImage, 
         &src,
         size(width),
         size(height),
-        imageops::FilterType::Triangle,
+        if small {
+            imageops::FilterType::CatmullRom
+        } else {
+            imageops::FilterType::Triangle
+        },
     ))
 }
 
@@ -139,6 +185,22 @@ mod tests {
             "你好，世界！ Hello world"
         );
         assert_eq!(normalize("A  B 123"), "A  B 123");
+    }
+
+    #[test]
+    fn repair_only_shortcut_modifiers() {
+        assert_eq!(normalize("复制 Ctr1 + ShIft + C"), "复制 Ctrl+Shift+C");
+        assert_eq!(normalize("CtrI +AIt+ O"), "Ctrl+Alt+O");
+        for s in [
+            "ID: Ctr1",
+            "aCtr1+B",
+            "2 + 4",
+            "A1t",
+            "1.75 + 0.15",
+            "A + B",
+        ] {
+            assert_eq!(normalize(s), s);
+        }
     }
 
     #[test]
@@ -214,3 +276,6 @@ mod tests {
         assert!(hits >= 18)
     }
 }
+
+#[cfg(test)]
+mod quality;
