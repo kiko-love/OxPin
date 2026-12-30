@@ -8,7 +8,7 @@ publish.workspace = true
 
 [dependencies]
 image = { version = "0.25", default-features = false }
-windows = { version = "0.62.2", features = ["Media_Ocr", "Graphics_Imaging", "Globalization", "Storage_Streams", "Win32_System_WinRT"] }
+windows = { version = "0.101.0", features = ["Media_Ocr", "Graphics_Imaging", "Globalization", "Storage_Streams", "Win32_System_WinRT"] }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
