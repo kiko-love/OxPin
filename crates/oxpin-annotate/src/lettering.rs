@@ -33,6 +33,9 @@ struct Mask {
     alpha: Vec<u8>,
 }
 fn mask(label: &str, size: i32) -> Option<Mask> {
+    font_mask(label, size, 600, false)
+}
+fn font_mask(label: &str, size: i32, weight: i32, require_fit: bool) -> Option<Mask> {
     let mut text: Vec<u16> = label
         .chars()
         .take(4096)
@@ -55,7 +58,7 @@ fn mask(label: &str, size: i32) -> Option<Mask> {
             0,
             0,
             0,
-            600,
+            weight,
             0,
             0,
             0,
@@ -71,6 +74,9 @@ fn mask(label: &str, size: i32) -> Option<Mask> {
         }
         let mut rect = RECT::default();
         if DrawTextW(g.dc, &mut text, &mut rect, DT_CALCRECT | DT_NOPREFIX) == 0 {
+            return None;
+        }
+        if require_fit && (rect.right > 8190 || rect.bottom > 2046) {
             return None;
         }
         let width = (rect.right + 2).clamp(1, 8192);
@@ -191,24 +197,49 @@ pub fn replace_line(pixels: &mut [u8], w: u32, rect: [u32; 4], label: &str) -> b
             }
         }
     }
-    let Some(m) = mask(&label.replace(['\r', '\n'], " "), height.min(96) as i32) else {
+    // Match the original ink height, without counting the font's leading.
+    // Downsample a larger mask with area averages for readable small CJK type.
+    let Some(m) = font_mask(
+        &label.replace(['\r', '\n'], " "),
+        (height.clamp(8, 42) * 3) as i32,
+        if height >= 27 { 600 } else { 400 },
+        true,
+    ) else {
         return false;
     };
-    let scale = (width as f32 / m.width as f32)
-        .min(height as f32 / m.height as f32)
+    let Some(first) = m.alpha.iter().position(|&a| a != 0) else {
+        return false;
+    };
+    let Some(last) = m.alpha.iter().rposition(|&a| a != 0) else {
+        return false;
+    };
+    let start = first as u32 / m.width;
+    let ink_height = last as u32 / m.width + 1 - start;
+    let scale = (width.saturating_sub(2) as f32 / m.width as f32)
+        .min(height.saturating_sub(4).max(8) as f32 / ink_height as f32)
         .min(1.);
-    let ww = (m.width as f32 * scale) as u32;
-    let hh = (m.height as f32 * scale) as u32;
-    if hh < 8 || ww == 0 {
+    let ww = (m.width as f32 * scale).round() as u32;
+    let hh = (ink_height as f32 * scale).round() as u32;
+    if hh < 8 || hh > height || ww == 0 || ww > width {
         return false;
     }
     let top = (height - hh) / 2;
     for j in 0..height {
         for i in 0..width {
             let off = (((y + j) * w + x + i) * 4) as usize;
-            let a = if i < ww && (top..top + hh).contains(&j) {
-                let row = (j - top) * m.height / hh;
-                m.alpha[(row * m.width + i * m.width / ww) as usize] as u32
+            let a = if (1..=ww).contains(&i) && (top..top + hh).contains(&j) {
+                let y0 = start + (j - top) * ink_height / hh;
+                let y1 = start + (j - top + 1) * ink_height / hh;
+                let x0 = (i - 1) * m.width / ww;
+                let x1 = i * m.width / ww;
+                let mut coverage = 0;
+                for row in y0..y1 {
+                    for col in x0..x1 {
+                        coverage += u32::from(m.alpha[(row * m.width + col) as usize]);
+                    }
+                }
+                let count = (x1 - x0) * (y1 - y0);
+                (coverage + count / 2) / count
             } else {
                 0
             };

@@ -285,7 +285,7 @@ impl Desk {
                     img(if i == 0 {
                         self.original.clone()
                     } else {
-                        image_from_rgba((**f).clone())
+                        self.ai.extras[i - 1].preview.clone()
                     })
                     .h(px(138.))
                     .w_full()
@@ -422,28 +422,9 @@ impl Desk {
 
     fn send_bar(&self, label: &'static str, cx: &Context<Self>) -> Div {
         let a = &self.ai;
-        let name = if self.page == Page::Translate {
-            a.book.resolve("translate", "")
-        } else {
-            let route = if a.send_image || a.picked_action.as_ref().is_some_and(Action::image) {
-                "vision"
-            } else if a
-                .picked_action
-                .as_ref()
-                .is_some_and(|x| x.name.contains("代码") || x.name.contains("报错"))
-            {
-                "code"
-            } else {
-                "default"
-            };
-            let key = a
-                .picked_action
-                .as_ref()
-                .filter(|x| !x.model.is_empty())
-                .map_or(a.selected_model.as_str(), |x| x.model.as_str());
-            a.book.resolve(route, key)
-        }
-        .map_or_else(|_| "选择模型".into(), |m| m.name);
+        let name = self
+            .active_model()
+            .map_or_else(|_| "选择模型".into(), |m| m.name);
         h_flex()
             .justify_between()
             .gap_2()
@@ -454,7 +435,13 @@ impl Desk {
                     .label(format!("{name}  ▾"))
                     .on_click(cx.listener(|s, _, w, cx| {
                         s.action(
-                            if s.ai.book.models.is_empty() || s.page == Page::Translate {
+                            if s.ai.book.models.is_empty()
+                                || s.page == Page::Translate
+                                || s.ai
+                                    .picked_action
+                                    .as_ref()
+                                    .is_some_and(|a| !a.model.is_empty())
+                            {
                                 "models"
                             } else {
                                 "choose-model"
@@ -484,9 +471,32 @@ impl Desk {
         let a = &self.ai;
         let b = |id, text| self.button(id, text, cx);
         let t = cx.theme();
-        let mut list = v_flex().gap_1();
+        let mut list = h_flex().flex_wrap().items_start().gap_2();
         for (i, act) in a.book.actions.iter().chain(&a.suggestions).enumerate() {
             let active = a.picked_action.as_ref() == Some(act);
+            if i == 0 || i == a.book.actions.len() {
+                let section = if i < a.book.actions.len() {
+                    "我的动作"
+                } else {
+                    "建议操作"
+                };
+                list = list.child(div().w_full().mt_1().child(self.hint(section, cx)));
+            }
+            let glyph = if i < a.book.actions.len() {
+                Glyph::Zap
+            } else if act.name.contains("代码") || act.name.contains("报错") {
+                Glyph::Braces
+            } else if act.name.contains("数据") {
+                Glyph::Grid2x2
+            } else if act.name.contains("待办") {
+                Glyph::ListChecks
+            } else if act.name.contains("回复") {
+                Glyph::MessageSquare
+            } else if act.name.contains("公式") {
+                Glyph::Hash
+            } else {
+                Glyph::FileText
+            };
             let label = if act.shortcut == 0 {
                 act.name.clone()
             } else {
@@ -495,15 +505,21 @@ impl Desk {
             let action = act.clone();
             list = list.child(
                 Button::new(("run", i))
-                    .ghost()
+                    .outline()
                     .small()
-                    .w_full()
+                    .justify_start()
+                    .w(relative(0.48))
+                    .h(px(34.))
+                    .overflow_hidden()
+                    .icon(Icon::new(glyph).small().text_color(t.muted_foreground))
+                    .tooltip(label.clone())
                     .selected(active)
                     .label(label)
                     .on_click(cx.listener(move |s, _, w, cx| {
                         if active {
                             s.ai.picked_action = None;
                             s.ai.send_image = false;
+                            s.ai.extras.clear();
                             cx.notify()
                         } else {
                             s.choose_action(action.clone(), w, cx)

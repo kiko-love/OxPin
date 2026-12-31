@@ -12,11 +12,32 @@ impl Desk {
             .small()
             .label(label)
             .on_click(cx.listener(move |s, _, w, cx| s.action(id, w, cx)));
+        let icon = match id {
+            "words" => Some(Glyph::ScanText),
+            "table" => Some(Glyph::Grid2x2),
+            "privacy" => Some(Glyph::Shield),
+            "translate" => Some(Glyph::Languages),
+            "chat" => Some(Glyph::Sparkles),
+            "models" => Some(Glyph::Settings2),
+            "actions" => Some(Glyph::SlidersHorizontal),
+            "approve" | "send" => Some(Glyph::ArrowUpRight),
+            _ => None,
+        };
+        let b = if let Some(icon) = icon {
+            b.icon(Icon::new(icon).small())
+        } else {
+            b
+        };
         if matches!(
             id,
             "copy" | "mask-copy" | "xlsx" | "send" | "model-save" | "action-save" | "approve"
         ) {
             b.primary()
+        } else if matches!(
+            id,
+            "protocol" | "plain" | "vision" | "local" | "send-image" | "attach" | "test"
+        ) {
+            b.outline()
         } else {
             b.ghost().selected(matches!(
                 (self.page, id),
@@ -127,6 +148,7 @@ impl Desk {
                 );
                 let mark = self.page == Page::Privacy && self.hidden.contains(&i);
                 let selected = self.picked.contains(&i) && self.page != Page::Privacy;
+                let clean = matches!(self.page, Page::Translate | Page::Chat);
                 let layer = rect(a)
                     .id(("block", i))
                     .cursor_pointer()
@@ -135,14 +157,14 @@ impl Desk {
                     .border_color(if selected {
                         theme.primary
                     } else {
-                        rgba(0x3594ed80).into()
+                        rgba(if clean { 0 } else { 0x3594ed80 }).into()
                     })
                     .bg(if mark {
                         rgba(0x18202dff)
                     } else if selected {
                         rgba(0xff913450)
                     } else {
-                        rgba(0x3594ed0d)
+                        rgba(if clean { 0 } else { 0x3594ed0d })
                     })
                     .hover(|s| {
                         s.border_color(rgb(0x0084ff)).bg(if mark {

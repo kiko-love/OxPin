@@ -118,14 +118,19 @@ struct Decoder {
     used: Usage,
     size: usize,
     complete: bool,
+    terminal: bool,
 }
 impl Decoder {
     fn decode(&mut self, raw: &[u8]) -> Result<Option<String>, String> {
         let raw = std::str::from_utf8(raw)
             .map_err(|_| "响应不是 UTF-8")?
             .trim();
+        if self.terminal {
+            return Ok(None);
+        }
         if raw == "[DONE]" {
             self.complete = true;
+            self.terminal = true;
             return Ok(None);
         }
         if raw.is_empty() {
@@ -136,7 +141,8 @@ impl Decoder {
         if value.get("error").is_some() || value["type"] == "error" {
             return Err("服务返回错误，已隐藏响应详情".into());
         }
-        if value["type"] == "message_stop" || value["choices"][0]["finish_reason"].is_string() {
+        self.terminal = value["type"] == "message_stop";
+        if self.terminal || value["choices"][0]["finish_reason"].is_string() {
             self.complete = true
         }
         if value["choices"][0]["finish_reason"] == "length"
@@ -237,7 +243,7 @@ async fn run_request(
             }
         }
         buf.drain(..cursor);
-        if decoder.complete && (decoder.used.total > 0 || req.model.anthropic) {
+        if decoder.terminal {
             break;
         }
     }
@@ -284,6 +290,39 @@ mod tests {
                 .unwrap_err()
                 .contains("private")
         );
+    }
+    #[test]
+    fn done_finishes_an_open_stream_without_usage() {
+        let mut d = Decoder::default();
+        d.decode(br#"{"choices":[{"finish_reason":"stop"}]}"#)
+            .unwrap();
+        assert!(d.complete && !d.terminal);
+        d.decode(b"[DONE]").unwrap();
+        assert!(d.terminal);
+        assert!(d.decode(b"trailing data").unwrap().is_none());
+    }
+    #[test]
+    fn native_and_compatible_vision_preserve_history_and_attachment_order() {
+        let mut r = Request {
+            model: Model {
+                vision: true,
+                ..Default::default()
+            },
+            prompt: "compare".into(),
+            history: vec![("q".into(), "a".into())],
+            images: vec![vec![1], vec![2]],
+        };
+        let body = payload(&r).unwrap();
+        assert_eq!(body["messages"][1]["role"], "assistant");
+        assert_eq!(
+            body["messages"][2]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,AQ=="
+        );
+        r.model.anthropic = true;
+        let body = payload(&r).unwrap();
+        assert_eq!(body["messages"][2]["content"][2]["source"]["data"], "Ag==");
+        r.images.extend([vec![3], vec![4]]);
+        assert!(payload(&r).is_err());
     }
     #[test]
     fn no_image_without_permission() {

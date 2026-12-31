@@ -32,6 +32,28 @@ fn path() -> Result<PathBuf, String> {
 fn set(field: &Entity<InputState>, v: &str, w: &mut Window, cx: &mut Context<Desk>) {
     field.update(cx, |f, cx| f.set_value(v.to_owned(), w, cx))
 }
+pub(super) struct Attachment {
+    frame: Arc<CaptureFrame>,
+    pub preview: Arc<RenderImage>,
+}
+impl Attachment {
+    fn from_clipboard() -> Result<Self, String> {
+        let mut clipboard = arboard::Clipboard::new().map_err(|_| "无法读取剪贴板")?;
+        let data = clipboard.get_image().map_err(|_| "剪贴板没有图片")?;
+        if data.bytes.len() > 48 * 1024 * 1024 {
+            return Err("附图超过 1200 万像素".into());
+        }
+        let frame = CaptureFrame {
+            width: data.width as u32,
+            height: data.height as u32,
+            rgba: data.bytes.into_owned(),
+        };
+        Ok(Self {
+            preview: image_from_rgba(frame.clone()),
+            frame: Arc::new(frame),
+        })
+    }
+}
 pub(super) struct Pending {
     pub model: Model,
     pub prompt: String,
@@ -69,7 +91,7 @@ pub(super) struct Assistant {
     pub glossary: Entity<InputState>,
     pub picked_action: Option<Action>,
     pub suggestions: Vec<Action>,
-    pub extras: Vec<Arc<CaptureFrame>>,
+    pub extras: Vec<Attachment>,
     pub send_image: bool,
     pub history: Vec<(String, String)>,
     pub selected_model: String,
@@ -182,10 +204,8 @@ impl Assistant {
             return Err(e.clone());
         }
         let p = path()?;
-        let mut book = Library::load(&p)?;
-        if serde_json::to_vec(&book).ok() != serde_json::to_vec(&self.book).ok() {
-            return Err("设置已在另一窗口修改，请重新打开助手".into());
-        }
+        self.book.ensure_current(&p)?;
+        let mut book = self.book.clone();
         change(&mut book);
         book.save(&p)?;
         self.book = book;
@@ -306,6 +326,7 @@ impl Assistant {
         let old = self.book.models.get(i).cloned();
         let key = self.key.read(cx).value().to_string();
         if !key.is_empty() {
+            self.book.ensure_current(&path()?)?;
             m.save_key(key)?;
         }
         self.persist(|b| {
@@ -350,6 +371,26 @@ fn inline_prompt(
     ))
 }
 impl Desk {
+    pub(super) fn active_model(&self) -> Result<Model, String> {
+        let a = &self.ai;
+        if self.page == Page::Translate {
+            return a.book.resolve("translate", "");
+        }
+        let action = a.picked_action.as_ref();
+        let route = if a.send_image {
+            "vision"
+        } else if action.is_some_and(|x| x.output == Output::Inline) {
+            "translate"
+        } else if action.is_some_and(|x| x.name.contains("代码") || x.name.contains("报错")) {
+            "code"
+        } else {
+            "default"
+        };
+        let key = action
+            .filter(|x| !x.model.is_empty())
+            .map_or(a.selected_model.as_str(), |x| x.model.as_str());
+        a.book.resolve(route, key)
+    }
     fn prepare_ai(
         &mut self,
         test: bool,
@@ -364,7 +405,10 @@ impl Desk {
         let mut history = vec![];
         let target = ai.target.read(cx).value();
         let terms = ai.glossary.read(cx).value();
-        let selected = ai.picked_action.as_ref();
+        let selected = ai
+            .picked_action
+            .as_ref()
+            .filter(|_| self.page == Page::Chat);
         let question = ai.question.read(cx).value();
         if !test && (!self.hidden.is_empty() || !self.drawn.is_empty()) {
             return Err("存在遮盖区域，请在「隐私遮盖」中使用遮盖副本，或核对后清空选择".into());
@@ -413,11 +457,8 @@ impl Desk {
                 || "翻译这些文字。".into(),
                 |a| a.expand("如下文数组", "如下文数组", &target, &question),
             );
-            let model = ai
-                .book
-                .resolve("translate", action.map_or("", |a| a.model.as_str()))?;
             (
-                model,
+                self.active_model()?,
                 inline_prompt(&lines, &target, &terms, &p)?,
                 Mode::Inline(indexes),
             )
@@ -429,26 +470,8 @@ impl Desk {
             } else {
                 highlight.as_ref()
             };
-            let image = ai.send_image || selected.is_some_and(Action::image);
-            let route = if image {
-                "vision"
-            } else if selected.is_some_and(|a| a.name.contains("代码") || a.name.contains("报错"))
-            {
-                "code"
-            } else {
-                "default"
-            };
-            let key = selected
-                .filter(|a| !a.model.is_empty())
-                .map_or(ai.selected_model.as_str(), |a| a.model.as_str());
-            let model = ai.book.resolve(route, key)?;
-            if image {
-                if !model.vision {
-                    return Err("当前模型未启用图片，需在模型配置中开启".into());
-                }
-                images.push(self.frame.clone());
-                images.extend(ai.extras.iter().cloned());
-            }
+            let image = ai.send_image;
+            let model = self.active_model()?;
             let prompt = if let Some(a) = selected {
                 a.expand(&text, input, &target, &question)
             } else {
@@ -470,6 +493,13 @@ impl Desk {
             )
         };
         model.validate()?;
+        if !test && !table && self.page == Page::Chat && ai.send_image {
+            if !model.vision {
+                return Err("当前模型未启用图片，需在模型配置中开启".into());
+            }
+            images.push(self.frame.clone());
+            images.extend(ai.extras.iter().map(|extra| extra.frame.clone()));
+        }
         self.ai.pending = Some(Pending {
             model,
             prompt,
@@ -522,6 +552,7 @@ impl Desk {
                 }
                 s.busy = false;
                 match images.and_then(|images| {
+                    s.ai.book.ensure_current(&path()?)?;
                     Job::start(Request {
                         model,
                         prompt: prompt.clone(),
@@ -774,6 +805,7 @@ impl Desk {
                     .profile
                     .and_then(|i| self.ai.book.models.get(i))
                     .ok_or("请先选择配置")?;
+                self.ai.book.ensure_current(&path()?)?;
                 m.forget_key()?;
                 set(&self.ai.key, "", w, cx);
                 self.status = "已移除保存的凭据".into()
@@ -845,6 +877,9 @@ impl Desk {
             }
             "choose-model" => self.ai.selected_model = self.ai.choose_next(&self.ai.selected_model),
             "send-image" => {
+                if self.ai.picked_action.as_ref().is_some_and(Action::image) {
+                    return Err("此动作需要原图，请取消动作或移除模板中的 {{image}}".into());
+                }
                 self.ai.send_image = !self.ai.send_image;
                 if !self.ai.send_image {
                     self.ai.extras.clear()
@@ -854,18 +889,31 @@ impl Desk {
                 if self.ai.extras.len() >= 2 {
                     return Err("已达到三图上限".into());
                 }
-                let mut clipboard = arboard::Clipboard::new().map_err(|_| "无法读取剪贴板")?;
-                let data = clipboard.get_image().map_err(|_| "剪贴板没有图片")?;
-                if data.bytes.len() > 48 * 1024 * 1024 {
-                    return Err("附图超过 1200 万像素".into());
+                if self.busy || self.ai.job.is_some() {
+                    return Err("请等待当前任务完成".into());
                 }
-                self.ai.extras.push(Arc::new(CaptureFrame {
-                    width: data.width as u32,
-                    height: data.height as u32,
-                    rgba: data.bytes.into_owned(),
-                }));
-                self.ai.send_image = true;
-                self.status = format!("已添加剪贴板图片，共 {} 张", self.ai.extras.len() + 1);
+                self.busy = true;
+                self.status = "正在准备附件…".into();
+                let task = cx
+                    .background_executor()
+                    .spawn(async { Attachment::from_clipboard() });
+                cx.spawn(async move |this, cx| {
+                    let result = task.await;
+                    let _ = this.update(cx, |s, cx| {
+                        s.busy = false;
+                        match result {
+                            Ok(extra) => {
+                                s.ai.extras.push(extra);
+                                s.ai.send_image = true;
+                                s.status =
+                                    format!("已添加剪贴板图片，共 {} 张", s.ai.extras.len() + 1);
+                            }
+                            Err(e) => s.status = e,
+                        }
+                        cx.notify()
+                    });
+                })
+                .detach();
             }
             "save-language" => {
                 let target = self.ai.target.read(cx).value().to_string();

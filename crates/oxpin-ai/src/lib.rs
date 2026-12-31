@@ -238,7 +238,7 @@ pub fn recommendations(input: &str) -> Vec<Action> {
         })
         .collect()
 }
-#[derive(Default, Clone, Serialize, Deserialize)]
+#[derive(Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Library {
     pub models: Vec<Model>,
@@ -257,6 +257,14 @@ impl Library {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             _ => Err("无法读取模型配置".into()),
         }
+    }
+    /// Other inspector windows share this file. Recheck immediately before a
+    /// write or request, including when an older window is still at preview.
+    pub fn ensure_current(&self, path: &Path) -> Result<(), String> {
+        if &Self::load(path)? != self {
+            return Err("设置已在另一窗口修改，请重新打开助手".into());
+        }
+        Ok(())
     }
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
@@ -301,8 +309,8 @@ pub fn translations(raw: &str, count: usize) -> Result<Vec<String>, String> {
         .trim_start_matches("\u{60}\u{60}\u{60}json")
         .trim_matches('\u{60}')
         .trim();
-    let a: Vec<String> =
-        serde_json::from_str(clean).map_err(|_| "返回内容不是译文数组，已保留原图和回答")?;
+    let a: Vec<String> = serde_json::from_str(clean)
+        .map_err(|_| "译文格式无效，原图未改变，请换用支持 JSON 的模型")?;
     if a.len() != count || a.iter().any(|v| v.trim().is_empty() || v.len() > 8192) {
         return Err("译文行数不符或内容过长，未覆盖原图".into());
     }
@@ -350,6 +358,22 @@ mod tests {
         assert_eq!(a.shortcut, 0);
         assert!(!a.image());
         assert_eq!(a.expand("{{image}}", "", "en", "hi"), "{{image}} hi");
+    }
+    #[test]
+    fn changed_network_scope_blocks_pending_preview() {
+        let p =
+            std::env::temp_dir().join(format!("oxpin-test-network-{}.json", std::process::id()));
+        let initial = Library::default();
+        initial.save(&p).unwrap();
+        assert!(initial.ensure_current(&p).is_ok());
+        Library {
+            only_local: true,
+            ..Library::default()
+        }
+        .save(&p)
+        .unwrap();
+        assert!(initial.ensure_current(&p).is_err());
+        std::fs::remove_file(p).unwrap();
     }
     #[test]
     fn no_misaligned_translation() {
