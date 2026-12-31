@@ -210,6 +210,24 @@ pub fn secret(
 mod tests {
     use super::*;
     #[test]
+    fn native_recognition_reads_rendered_words() {
+        let (width, height, pixels) = mask("Flight 285", 42, 500).expect("native text rendering");
+        let (w, h) = (width + 64, height + 24);
+        let mut frame = vec![255u8; (w * h * 4) as usize];
+        for (index, &alpha) in pixels.iter().enumerate() {
+            let (x, y) = (index as u32 % width + 32, index as u32 / width + 12);
+            let i = ((y * w + x) * 4) as usize;
+            frame[i..i + 3].fill(255 - alpha);
+        }
+        let words = recognize(&frame, w, h).expect("native OCR engine");
+        assert!(words.iter().any(|word| word.text.contains("285")));
+        assert!(
+            words
+                .iter()
+                .all(|word| word.rect[0] + word.rect[2] <= w && word.rect[1] + word.rect[3] <= h)
+        );
+    }
+    #[test]
     fn rejects_bad_pixel_sizes_before_native_calls() {
         assert!(recognize(&[0; 4], 10, 12).is_err());
         assert!(capture([0, 0, i32::MAX, i32::MAX]).is_none());

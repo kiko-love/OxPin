@@ -93,7 +93,7 @@ Id ox_target(int x,int y,int *r){
         Window w=list[i-1]; XWindowAttributes a;
         if(!XGetWindowAttributes(d,w,&a)||a.override_redirect||a.class!=InputOutput||a.map_state!=IsViewable)continue;
         if(x<a.x||y<a.y||x>=a.x+a.width||y>=a.y+a.height)continue;
-        if(property(d,w,"_NET_WM_PID")==getpid())continue;
+        if(property(d,w,"_NET_WM_PID")==(Window)getpid())continue;
         if(geometry(d,w,r)){selected=w;break;}
     }
     if(list)XFree(list);

@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::prelude::FluentBuilder;
 
 fn row(title: &'static str, hint: &'static str, control: impl IntoElement, cx: &App) -> Div {
     h_flex()
