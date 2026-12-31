@@ -112,6 +112,11 @@ void ox_show(Id id,bool visible){
 void ox_place(Id id,const int *r,bool overlay){
     NSWindow *win=window(id);if(!win)return;
     double s=scale();
+    // A titled panel is constrained below the system menu even when its
+    // title is transparent. The frame and desktop pixels must share an origin.
+    if (win.styleMask & NSWindowStyleMaskTitled) {
+        win.styleMask = NSWindowStyleMaskBorderless | (win.styleMask & NSWindowStyleMaskNonactivatingPanel);
+    }
     win.level=overlay?NSScreenSaverWindowLevel:NSFloatingWindowLevel;
     win.hasShadow=!overlay;
     if(overlay)win.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary;

@@ -26,6 +26,13 @@ static int selection(pid_t pid) {
     }
     NSInteger before=NSPasteboard.generalPasteboard.changeCount;
     mouse(kCGEventMouseMoved,95,118);
+    usleep(300000);
+    int display[4];
+    if (!ox_display(display)) return 7;
+    double scale = (double)display[2] / CGDisplayBounds(CGMainDisplayID()).size.width;
+    const int width = (int)round(420*scale), height = (int)round(280*scale);
+    NSMutableData *expected = [NSMutableData dataWithLength:(size_t)width*height*4];
+    if (!ox_capture(lround(95*scale),lround(118*scale),width,height,expected.mutableBytes)) return 7;
     key(122, kCGEventFlagMaskSecondaryFn); // F1
     bool overlay=false;
     for (int i=0;i<40 && !overlay;i++) {
@@ -36,7 +43,11 @@ static int selection(pid_t pid) {
             CGRect rect;
             if(CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(__bridge id)kCGWindowBounds],&rect)
                 && rect.size.width>=CGDisplayBounds(CGMainDisplayID()).size.width &&
-                rect.size.height>=CGDisplayBounds(CGMainDisplayID()).size.height) overlay=true;
+                rect.size.height>=CGDisplayBounds(CGMainDisplayID()).size.height) {
+                printf("Overlay origin: %.0f,%.0f\n",rect.origin.x,rect.origin.y);
+                if(rect.origin.x!=0 || rect.origin.y!=0)return 8;
+                overlay=true;
+            }
         }
     }
     if (!overlay) {
@@ -62,8 +73,27 @@ static int selection(pid_t pid) {
         if (!png)continue;
         NSBitmapImageRep *image=[NSBitmapImageRep imageRepWithData:png];
         printf("F1 drag and Cmd+C clipboard: %ld x %ld\n",(long)image.pixelsWide,(long)image.pixelsHigh);
-        double scale=(double)CGDisplayPixelsWide(CGMainDisplayID())/CGDisplayBounds(CGMainDisplayID()).size.width;
-        return fabs(image.pixelsWide - 420*scale)<=2 && fabs(image.pixelsHigh - 280*scale)<=2 ? 0 : 5;
+        if (labs(image.pixelsWide-width)>2 || labs(image.pixelsHigh-height)>2) return 5;
+        CGImageRef cg=image.CGImage;
+        if(!cg) return 5;
+        size_t w=CGImageGetWidth(cg),h=CGImageGetHeight(cg);
+        if (w<(size_t)width || h<(size_t)height) return 5;
+        NSMutableData *actual=[NSMutableData dataWithLength:w*h*4];
+        CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef context=CGBitmapContextCreate(actual.mutableBytes,w,h,8,w*4,space,
+            kCGBitmapByteOrder32Little|kCGImageAlphaPremultipliedFirst);
+        CGColorSpaceRelease(space);
+        if (!context) return 5;
+        CGContextDrawImage(context,CGRectMake(0,0,w,h),cg);
+        CGContextRelease(context);
+        const uint8_t *a=expected.bytes,*b=actual.bytes;
+        size_t changed=0;
+        for (int y=0;y<height;y++) for(int x=0;x<width;x++) {
+            if (memcmp(a+4*(y*width+x),b+4*(y*w+x),3))changed++;
+        }
+        printf("Clipboard vs source at (95,118): %zu of %d RGB pixels differ\n",changed,width*height);
+        // Ignore tiny antialiasing fluctuations, but reject shifted windows or tinted crops.
+        return changed*100 <= (size_t)width*height ? 0 : 10;
     }
     puts("No PNG or TIFF clipboard result");
     return 6;
