@@ -2,7 +2,7 @@
 use crate::{Finish, FinishAction, FinishSelection, UiEvent, native_id};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::{
-    Icon, Sizable,
+    ActiveTheme, Icon, Selectable, Sizable,
     button::{Button, ButtonVariants},
     h_flex,
 };
@@ -678,12 +678,15 @@ impl Render for Pin {
                 .top(px(5.))
                 .right(px(5.))
                 .rounded_lg()
-                .bg(rgba(0x171d28ef))
+                .bg(cx.theme().background)
+                .border_1()
+                .border_color(cx.theme().border)
+                .gap(px(1.))
                 .p_1()
                 .shadow_md()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
             for (key, glyph, tip, min) in [
-                ("a", Glyph::LayoutGrid, "排列选中项 A · Ctrl 单击多选", 338.),
+                ("a", Glyph::LayoutGrid, "排列选中项 A · Ctrl 单击多选", 336.),
                 ("u", Glyph::Undo2, "恢复排列 U", 304.),
                 ("h", Glyph::Eye, "仅看此图 / 恢复 H", 270.),
                 (
@@ -693,6 +696,8 @@ impl Render for Pin {
                     200.,
                 ),
                 ("e", Glyph::ScanText, "识字并复制  E", 170.),
+                ("r", Glyph::Languages, "原位翻译  R", 370.),
+                ("y", Glyph::Sparkles, "智能动作与问答  Y", 400.),
                 ("c", Glyph::Copy, "复制原尺寸  Ctrl+C", 140.),
                 ("l", Glyph::Lock, "锁定位置  L", 108.),
                 (
@@ -705,13 +710,15 @@ impl Render for Pin {
             ] {
                 if width >= min {
                     let icon = Icon::new(glyph).text_color(if self.locked && key == "l" {
-                        rgb(0x59b7ff)
+                        cx.theme().sidebar_accent_foreground
                     } else {
-                        white().into()
+                        cx.theme().foreground
                     });
                     bar = bar.child(
                         Button::new(key)
-                            .small()
+                            .with_size(px(26.))
+                            .selected(self.locked && key == "l")
+                            .accessibility_label(tip)
                             .ghost()
                             .tooltip(tip)
                             .icon(icon)
@@ -728,13 +735,21 @@ impl Render for Pin {
                         .left(px(6.))
                         .px_2()
                         .py_1()
-                        .bg(rgba(0x171d28ef))
-                        .text_color(white())
+                        .bg(cx.theme().background)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .shadow_sm()
+                        .text_color(cx.theme().foreground)
                         .rounded_md()
-                        .text_size(px(11.))
+                        .text_size(px(12.))
+                        .max_w(px(width - 12.))
+                        .truncate()
                         .child(self.message.clone().unwrap_or_else(|| {
+                            if width < 248. {
+                                return format!("{:.0}%  ·  组 {}", self.zoom * 100., self.group);
+                            }
                             format!(
-                                "{:.0}%  ·  {}%  ·  组 {}",
+                                "缩放 {:.0}%   ·   不透明度 {}%   ·   组 {}",
                                 self.zoom * 100.,
                                 self.opacity as u32 * 100 / 255,
                                 self.group

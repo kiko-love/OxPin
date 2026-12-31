@@ -388,6 +388,7 @@ impl OverlayWindow {
                     cx.notify();
                     entity.update(cx, |t, cx| {
                         t.selected = false;
+                        t.show_main_tools();
                         t.tool = match key.key.as_str() {
                             "t" => Tool::Text,
                             "m" => Tool::Mosaic,

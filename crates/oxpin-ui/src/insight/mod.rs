@@ -272,8 +272,36 @@ impl Desk {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.status = "已复制到剪贴板".into();
     }
+    fn unavailable(&self, id: &str) -> bool {
+        let masks_empty = self.drawn.is_empty() && self.hidden.is_empty();
+        match id {
+            "apply" | "row" | "column" => self.cell.is_none(),
+            "merge" | "split" => !self.cell.is_some_and(|(i, j)| {
+                self.table.rows.get(i).is_some_and(|row| {
+                    row.get(j).is_some_and(|cell| {
+                        if id == "merge" {
+                            cell.span > 0 && j + cell.span < row.len()
+                        } else {
+                            cell.span > 1
+                        }
+                    })
+                })
+            }),
+            "tsv" | "md" | "xlsx" | "review" => self.busy || self.table.rows.is_empty(),
+            "undo-mask" => self.drawn.is_empty(),
+            "suggest" => self.risks.is_empty(),
+            "clear-mask" | "mask-copy" | "mask-save" | "sanitize" => self.busy || masks_empty,
+            "model-remove" | "forget" => self.ai.profile.is_none(),
+            "action-remove" => self.ai.action_index.is_none(),
+            "send" | "test" => self.ai.job.is_some(),
+            _ => false,
+        }
+    }
     fn action(&mut self, id: &'static str, w: &mut Window, cx: &mut Context<Self>) {
         if self.ai.pending.is_some() && !matches!(id, "approve" | "cancel") {
+            return;
+        }
+        if self.unavailable(id) && matches!(id, "merge" | "split" | "row" | "column" | "apply") {
             return;
         }
         if matches!(id, "translate" | "chat" | "models" | "actions") {
@@ -286,7 +314,7 @@ impl Desk {
                 "models" => Page::Models,
                 _ => Page::Actions,
             };
-            self.ai.load_current(w, cx);
+            // Switching tabs must preserve unsaved fields in this window.
             self.hover = None;
             w.focus(&self.focus, cx);
             cx.notify();

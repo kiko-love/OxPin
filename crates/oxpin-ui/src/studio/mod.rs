@@ -1,6 +1,7 @@
 //! Output preview uses only composed pixels, with no access to the original desktop.
 pub(super) mod scroll;
-use crate::image_from_rgba;
+use crate::{image_from_rgba, theme};
+use gpui_kit::component::Disableable;
 use gpui_kit::{
     assets::IconName as Glyph,
     component::{
@@ -207,8 +208,8 @@ impl Studio {
         let (_, h) = self.doc.size();
         match key {
             "escape" => w.remove_window(),
-            "plus" | "=" => self.zoom = (self.zoom * 1.5).min(12.),
-            "minus" | "-" => self.zoom = (self.zoom / 1.5).max(1.),
+            "plus" | "=" | "+" => self.zoom = (self.zoom * 1.5).min(12.),
+            "minus" | "-" => self.zoom = (self.zoom / 1.5).max(0.4),
             "fit" | "0" => self.zoom = 1.,
             "compare" | "space" => self.compare = !self.compare,
             "save" | "enter" | "copy" if !self.saving => {
@@ -270,17 +271,25 @@ impl Studio {
     fn button(&self, id: &'static str, label: &'static str, cx: &Context<Self>) -> Button {
         let btn = Button::new(id)
             .small()
+            .h(px(28.))
             .label(label)
             .on_click(cx.listener(move |v, _, w, cx| v.action(id, w, cx)));
-        if id == "save" {
-            btn.primary()
-        } else {
-            btn.ghost().selected(
-                matches!(
-                    (self.format, id),
-                    (Format::Png, "png") | (Format::Jpeg(_), "jpeg") | (Format::Pdf, "pdf")
-                ) || id == "compare" && self.compare,
-            )
+        match id {
+            "save" => btn
+                .primary()
+                .disabled(self.saving)
+                .h(px(32.))
+                .px_3()
+                .icon(Icon::new(Glyph::Download))
+                .tooltip("保存文件  Enter"),
+            "copy" => btn
+                .outline()
+                .disabled(self.saving)
+                .h(px(32.))
+                .px_3()
+                .icon(Icon::new(Glyph::Copy))
+                .tooltip("复制原尺寸图片  Ctrl+C"),
+            _ => btn.ghost().selected(id == "compare" && self.compare),
         }
     }
 }
@@ -301,34 +310,97 @@ impl Render for Studio {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (width, height) = self.doc.size();
-        let vw = (f32::from(w.viewport_size().width) - 286.).max(180.);
-        let vh = (f32::from(w.viewport_size().height) - 188.).max(120.);
-        let scale = (vw / width as f32).min(vh / height as f32) * self.zoom;
+        let vw = (f32::from(w.viewport_size().width) - 314.).max(180.);
+        let vh = (f32::from(w.viewport_size().height) - 168.).max(120.);
+        let scale = (vw / width as f32)
+            .min(vh / height as f32)
+            .min(1. / w.scale_factor())
+            * self.zoom;
         let (pw, ph) = (width as f32 * scale, height as f32 * scale);
         let b = |id, label| self.button(id, label, cx);
-        let btns = h_flex()
-            .gap_1()
-            .p_1()
-            .rounded_lg()
-            .bg(theme.muted)
-            .child(b("png", "PNG"))
-            .child(b("jpeg", "JPEG"))
-            .child(b("pdf", "PDF"));
         let mut side = v_flex()
-            .w(px(232.))
-            .p_4()
+            .w(px(264.))
+            .flex_none()
+            .border_l_1()
+            .border_color(theme.border)
+            .p_5()
             .gap_3()
-            .child(div().font_semibold().child("导出格式"))
-            .child(btns)
-            .child(div().text_sm().child(format!("{width} × {height} px")))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(self.stats.clone()),
+            .child(theme::heading("导出格式"));
+        for (id, title, detail, glyph, active) in [
+            (
+                "png",
+                "PNG",
+                "无损原图",
+                Glyph::FileImage,
+                self.format == Format::Png,
+            ),
+            (
+                "jpeg",
+                "JPEG",
+                "压缩图片",
+                Glyph::FileImage,
+                matches!(self.format, Format::Jpeg(_)),
+            ),
+            (
+                "pdf",
+                "PDF",
+                "分页文档",
+                Glyph::FileText,
+                self.format == Format::Pdf,
+            ),
+        ] {
+            let ink = if active {
+                theme.sidebar_accent_foreground
+            } else {
+                theme.muted_foreground
+            };
+            side = side.child(
+                Button::new(id)
+                    .outline()
+                    .selected(active)
+                    .aria_selected(active)
+                    .accessibility_label(title)
+                    .h(px(42.))
+                    .w_full()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .w_full()
+                            .child(Icon::new(glyph).size(px(17.)).text_color(ink))
+                            .child(div().font_semibold().w(px(50.)).child(title))
+                            .child(div().flex_1().text_sm().text_color(ink).child(detail))
+                            .children(active.then(|| Icon::new(Glyph::Check).text_color(ink))),
+                    )
+                    .on_click(cx.listener(move |v, _, w, cx| v.action(id, w, cx))),
             );
+        }
+        side = side.child(
+            v_flex()
+                .py_3()
+                .gap_2()
+                .border_t_1()
+                .border_color(theme.border)
+                .child(
+                    div()
+                        .font_semibold()
+                        .child(format!("{width} × {height} px")),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(self.stats.clone()),
+                ),
+        );
         match self.format {
-            Format::Png => side = side.child("无损 · 保留原始像素"),
+            Format::Png => {
+                side = side.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child("保留原始像素，适合文字、图表和界面截图。"),
+                )
+            }
             Format::Jpeg(q) => {
                 side = side
                     .child(
@@ -418,15 +490,11 @@ impl Render for Studio {
             .bg(theme.muted)
             .p_3()
             .gap_2()
-            .child(
-                h_flex()
-                    .gap_1()
-                    .justify_center()
-                    .child(b("minus", "−"))
-                    .child(b("fit", "适合窗口"))
-                    .child(b("plus", "+"))
-                    .child(format!("{:.0}%", self.zoom * 100.)),
-            )
+            .child(h_flex().justify_center().child(theme::zoom(
+                scale * w.scale_factor(),
+                |v, key, w, cx| v.action(key, w, cx),
+                cx,
+            )))
             .child(
                 div()
                     .id("export-scroll")
@@ -463,21 +531,21 @@ impl Render for Studio {
                     cx,
                 );
             }))
-            .child(
-                TitleBar::new().child(
-                    h_flex()
-                        .gap_2()
-                        .child(Icon::new(Glyph::FileImage).text_color(theme.primary))
-                        .child(div().font_semibold().child("导出预览")),
-                ),
-            )
+            .child(crate::theme::title("导出预览", cx))
             .child(
                 h_flex()
                     .items_stretch()
                     .flex_1()
                     .min_h_0()
                     .child(workspace)
-                    .child(side),
+                    .child(
+                        div()
+                            .id("export-options")
+                            .flex_none()
+                            .w(px(264.))
+                            .overflow_y_scroll()
+                            .child(side),
+                    ),
             )
             .child(
                 h_flex()
@@ -490,10 +558,23 @@ impl Render for Studio {
                             .flex_1()
                             .text_sm()
                             .text_color(theme.muted_foreground)
-                            .child(self.status.clone()),
+                            .min_w_0()
+                            .truncate()
+                            .child(if self.status.is_empty() {
+                                "按 1 / 2 / 3 切换格式，按 Enter 保存".to_owned()
+                            } else {
+                                self.status.clone()
+                            }),
                     )
                     .child(b("copy", "复制原图"))
-                    .child(b("save", "保存文件")),
+                    .child(b(
+                        "save",
+                        if self.saving {
+                            "处理中…"
+                        } else {
+                            "保存文件"
+                        },
+                    )),
             )
     }
 }

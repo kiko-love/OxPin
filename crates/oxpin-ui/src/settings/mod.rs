@@ -261,6 +261,7 @@ impl SettingsWindow {
 impl Render for SettingsWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = Settings::new("oxpin-settings")
+            .header_style(&StyleRefinement::default().text_size(px(16.)).px_5())
             .sidebar_width(px(204.))
             .sidebar_size_range(px(178.)..px(272.))
             .with_group_variant(GroupBoxVariant::Outline)
@@ -271,15 +272,7 @@ impl Render for SettingsWindow {
             .text_color(cx.theme().foreground)
             .track_focus(&self.recorder)
             .on_key_down(cx.listener(Self::on_key))
-            .child(
-                TitleBar::new().child(
-                    h_flex()
-                        .gap_2()
-                        .child(Icon::new(Glyph::ScanLine).text_color(cx.theme().primary))
-                        .child(div().font_semibold().child("OxPin"))
-                        .child(div().text_color(cx.theme().muted_foreground).child("设置")),
-                ),
-            )
+            .child(crate::theme::title("设置", cx))
             .child(div().flex_1().min_h_0().child(settings))
     }
 }

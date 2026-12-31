@@ -1,5 +1,7 @@
 use super::*;
+use crate::theme;
 use gpui_kit::component::button::ButtonGroup;
+use gpui_kit::component::{Disableable, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 
 impl Desk {
@@ -9,59 +11,146 @@ impl Desk {
         label: &'static str,
         cx: &Context<Self>,
     ) -> Button {
-        let b = Button::new(id)
-            .small()
-            .label(label)
-            .on_click(cx.listener(move |s, _, w, cx| s.action(id, w, cx)));
         let icon = match id {
-            "words" => Some(Glyph::ScanText),
-            "copy-picture" => Some(Glyph::Copy),
-            "pin-lines" => Some(Glyph::Pin),
-            "save-lines" => Some(Glyph::Download),
-            "table" => Some(Glyph::Grid2x2),
-            "privacy" => Some(Glyph::Shield),
-            "translate" => Some(Glyph::Languages),
-            "chat" => Some(Glyph::Sparkles),
-            "models" => Some(Glyph::Settings2),
-            "actions" => Some(Glyph::SlidersHorizontal),
+            "copy-picture" | "copy" | "mask-copy" | "answer-copy" => Some(Glyph::Copy),
+            "pin-lines" | "pin-text" => Some(Glyph::Pin),
+            "save-lines" | "xlsx" => Some(Glyph::Download),
             "approve" | "send" => Some(Glyph::ArrowUpRight),
+            "review" => Some(Glyph::Sparkles),
+            "models" => Some(Glyph::Settings2),
+            "attach" => Some(Glyph::Plus),
+            "cancel" => Some(Glyph::X),
+            "model-save" | "action-save" => Some(Glyph::Check),
+            "local" => Some(Glyph::Shield),
+            "model-new" | "action-new" | "reset-chat" => Some(Glyph::Plus),
+            "actions" => Some(Glyph::SlidersHorizontal),
             _ => None,
         };
-        let b = if let Some(icon) = icon {
-            b.icon(Icon::new(icon).small())
-        } else {
-            b
+        let tip = match id {
+            "copy" | "xlsx" | "mask-copy" | "send" | "test" | "action-save" | "approve" => {
+                Some(format!("{label}  Ctrl+Enter"))
+            }
+            "copy-picture" => Some("复制译图  Ctrl+C".to_string()),
+            "md" => Some("复制为 Markdown 表格".to_string()),
+            "vision" => Some("切换是否支持图片输入".to_string()),
+            "local" => Some("切换模型访问范围，立即生效".to_string()),
+            "plain" => Some("切换普通或流式响应".to_string()),
+            "protocol" => Some("切换服务接口协议".to_string()),
+            _ => None,
         };
-        if matches!(
-            id,
-            "copy"
-                | "copy-picture"
-                | "mask-copy"
-                | "xlsx"
-                | "send"
-                | "model-save"
-                | "action-save"
-                | "approve"
-        ) {
-            b.primary()
-        } else if matches!(
-            id,
+        let confirm = match id {
+            "model-remove" => Some(("移除这个模型？", "将同时移除对应密钥和任务分配。")),
+            "forget" => Some((
+                "移除已保存的密钥？",
+                "保留模型配置。下次连接时可能需要重新输入密钥。",
+            )),
+            "action-remove" => Some(("移除这个动作？", "已保存的提示词和快捷键也会移除。")),
+            _ => None,
+        };
+        let b = Button::new(id)
+            .small()
+            .h(px(28.))
+            .label(label)
+            .disabled(self.unavailable(id))
+            .when_some(icon, |b, i| b.icon(Icon::new(i).size(px(14.))))
+            .when_some(tip, |b, tip| b.tooltip(tip))
+            .on_click(cx.listener(move |s, _, w, cx| {
+                let Some((title, detail)) = confirm else {
+                    return s.action(id, w, cx);
+                };
+                let view = cx.weak_entity();
+                w.open_alert_dialog(cx, move |dialog, _, _| {
+                    let view = view.clone();
+                    dialog
+                        .confirm()
+                        .centered()
+                        .title(title)
+                        .description(detail)
+                        .ok_text("移除")
+                        .cancel_text("取消")
+                        .on_ok(move |_, w, cx| {
+                            let _ = view.update(cx, |s, cx| s.action(id, w, cx));
+                            true
+                        })
+                });
+            }));
+        match id {
+            "copy" | "copy-picture" | "mask-copy" | "xlsx" | "send" | "model-save"
+            | "action-save" | "approve" | "models" => b.primary().px_3().h(px(31.)),
             "protocol" | "plain" | "vision" | "local" | "send-image" | "attach" | "test"
-        ) {
-            b.outline()
-        } else {
-            b.ghost().selected(matches!(
-                (self.page, id),
-                (Page::Text, "words")
-                    | (Page::Table, "table")
-                    | (Page::Privacy, "privacy")
-                    | (Page::Translate, "translate")
-                    | (Page::Chat, "chat")
-                    | (Page::Actions, "actions")
-                    | (Page::Models, "models")
-            ))
+            | "apply" | "cancel" | "pin-text" | "sanitize" => b.outline().selected(
+                (id == "local" && self.ai.book.only_local)
+                    || (id == "send-image" && self.ai.send_image),
+            ),
+            _ => b.ghost(),
         }
     }
+
+    fn tabs(&self, cx: &Context<Self>) -> Div {
+        const TABS: [(Page, &str, &str, Glyph); 7] = [
+            (Page::Text, "words", "文字", Glyph::ScanText),
+            (Page::Table, "table", "表格", Glyph::Grid2x2),
+            (Page::Privacy, "privacy", "隐私遮盖", Glyph::Shield),
+            (Page::Translate, "translate", "原位翻译", Glyph::Languages),
+            (Page::Chat, "chat", "智能动作", Glyph::Sparkles),
+            (Page::Models, "models", "模型", Glyph::Settings2),
+            (
+                Page::Actions,
+                "actions",
+                "自定义动作",
+                Glyph::SlidersHorizontal,
+            ),
+        ];
+        let t = cx.theme();
+        let mut bar = h_flex()
+            .px_4()
+            .gap_1()
+            .h(px(50.))
+            .flex_none()
+            .border_b_1()
+            .border_color(t.border);
+        for (i, (page, id, label, icon)) in TABS.into_iter().enumerate() {
+            if !self.ai.only_settings && page == Page::Models {
+                bar = bar.child(div().flex_1());
+            } else if self.ai.only_settings && !matches!(page, Page::Models | Page::Actions) {
+                continue;
+            }
+            let selected = self.page == page;
+            let tone = if selected {
+                t.sidebar_accent_foreground
+            } else {
+                t.muted_foreground
+            };
+            bar = bar.child(
+                Button::new(("nav", i))
+                    .ghost()
+                    .small()
+                    .h(px(32.))
+                    .px(px(10.))
+                    .selected(selected)
+                    .aria_selected(selected)
+                    .accessibility_label(label)
+                    .disabled(self.ai.job.is_some())
+                    .tooltip(if self.ai.only_settings {
+                        label.into()
+                    } else {
+                        format!("{label}  {}", i + 1)
+                    })
+                    .child(
+                        h_flex()
+                            .gap(px(6.))
+                            .text_color(tone)
+                            .text_size(px(13.))
+                            .when(selected, |item| item.font_semibold())
+                            .child(Icon::new(icon).size(px(16.)))
+                            .child(label),
+                    )
+                    .on_click(cx.listener(move |s, _, w, cx| s.action(id, w, cx))),
+            );
+        }
+        bar
+    }
+
     pub(super) fn pick(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.page == Page::Privacy {
             if !self.hidden.insert(i) {
@@ -243,7 +332,7 @@ impl Desk {
         v_flex()
             .flex_1()
             .min_w_0()
-            .p_3()
+            .p_4()
             .gap_3()
             .bg(theme.muted)
             .border_r_1()
@@ -282,13 +371,7 @@ impl Desk {
                                 })),
                         )
                     })
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .child(self.button("minus", "−", cx))
-                            .child(self.button("fit", "适应", cx))
-                            .child(self.button("plus", "＋", cx)),
-                    ),
+                    .child(theme::zoom(scale * w.scale_factor(), Self::action, cx)),
             )
             .child(
                 div()
@@ -313,7 +396,7 @@ impl Desk {
         let b = |id, t| self.button(id, t, cx);
         let theme = cx.theme();
         let note = |s: &'static str| div().text_sm().text_color(theme.muted_foreground).child(s);
-        let mut side = v_flex().w(px(384.)).flex_none().p_4().gap_3().min_h_0();
+        let mut side = v_flex().w(px(384.)).flex_none().p_5().gap_3().min_h_0();
         match self.page {
             Page::Chat => return self.conversation(cx),
             Page::Translate => return self.translation(cx),
@@ -324,10 +407,19 @@ impl Desk {
                     .child(
                         h_flex()
                             .justify_between()
-                            .child(div().font_semibold().child("提取文字"))
+                            .child(h_flex().gap_2().child(theme::heading("提取文字")).child(
+                                theme::badge(
+                                    if self.picked.is_empty() {
+                                        format!("全部 {} 段", self.blocks.len())
+                                    } else {
+                                        format!("已选 {} 段", self.picked.len())
+                                    },
+                                    cx,
+                                ),
+                            ))
                             .child(b("all", "恢复全部")),
                     )
-                    .child(note("点选左侧文字块可多选。可在下方编辑或拖选部分文字。"))
+                    .child(note("点击左图可多选文字，下方内容可以直接编辑。"))
                     .child(
                         div()
                             .flex_1()
@@ -391,7 +483,7 @@ impl Desk {
                     grid = grid.child(line);
                 }
                 side = side
-                    .child(div().font_semibold().child(format!(
+                    .child(theme::heading(format!(
                         "{}   ·   {} 行  {} 列",
                         if self.table.ruled {
                             "网格表格"
@@ -401,7 +493,7 @@ impl Desk {
                         rows.len(),
                         cols
                     )))
-                    .child(note("点原图增删列线会重置编辑。悬停核对，修改后点应用。"))
+                    .child(note("选择单元格后可编辑。调整左图列线会重置修改。"))
                     .child(
                         div()
                             .id("sheet")
@@ -462,12 +554,39 @@ impl Desk {
                             .on_click(cx.listener(move |s, _, w, cx| s.pick(i, w, cx))),
                     );
                 }
-                side=side.child(div().font_semibold().child(format!("隐私遮盖   ·   已选择 {} 处",self.hidden.len()+self.drawn.len())))
-                    .child(note("本地规则可能漏检。点选文字或在左图拖动遮盖头像等区域，确认无遗漏后再分享。"))
-                    .child(h_flex().gap_1().child(b("suggest","推荐项")).child(b("undo-mask","撤回框选")).child(b("clear-mask","清空")))
-                    .child(div().id("risks").flex_1().min_h_0().overflow_y_scroll().child(list))
-                    .child(b("sanitize","使用遮盖后的副本继续处理"))
-                    .child(h_flex().justify_end().gap_1().child(b("mask-save","导出预览")).child(b("mask-copy","复制遮盖图")));
+                side =
+                    side.child(h_flex().gap_2().child(theme::heading("隐私遮盖")).child(
+                        theme::badge(
+                            format!("已选 {} 处", self.hidden.len() + self.drawn.len()),
+                            cx,
+                        ),
+                    ))
+                    .child(note(
+                        "点击文字或拖动框选头像等区域。自动检测可能漏选，分享前请核对。",
+                    ))
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .child(b("suggest", "选中推荐项"))
+                            .child(b("undo-mask", "撤销框选"))
+                            .child(b("clear-mask", "清空")),
+                    )
+                    .child(
+                        div()
+                            .id("risks")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .child(list),
+                    )
+                    .child(b("sanitize", "在遮盖副本上继续处理"))
+                    .child(
+                        h_flex()
+                            .justify_end()
+                            .gap_1()
+                            .child(b("mask-save", "导出预览"))
+                            .child(b("mask-copy", "复制遮盖图")),
+                    );
             }
         }
         side
@@ -476,25 +595,6 @@ impl Desk {
 impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let b = |id, t| self.button(id, t, cx);
-        let mut bar = h_flex()
-            .gap_1()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(theme.border);
-        if !self.ai.only_settings {
-            bar = bar
-                .child(b("words", "文字"))
-                .child(b("table", "表格"))
-                .child(b("privacy", "隐私遮盖"))
-                .child(b("translate", "原位翻译"))
-                .child(b("chat", "智能动作"));
-        }
-        bar = bar
-            .child(div().flex_1())
-            .child(b("models", "模型"))
-            .child(b("actions", "自定义动作"));
         let body = if self.ai.pending.is_some() {
             self.approval(cx)
         } else if matches!(self.page, Page::Actions | Page::Models) {
@@ -551,10 +651,13 @@ impl Render for Desk {
                     s.choose_action(action, w, cx);
                     return;
                 }
-                if s.ai.only_settings {
+                if s.ai.only_settings && !(key == "enter" && e.keystroke.modifiers.control) {
                     return;
                 }
                 let id = match key {
+                    "0" => "fit",
+                    "=" | "+" => "plus",
+                    "-" => "minus",
                     "1" => "words",
                     "2" => "table",
                     "3" => "privacy",
@@ -589,21 +692,8 @@ impl Render for Desk {
                     cx.notify()
                 }
             }))
-            .child(
-                TitleBar::new().child(
-                    h_flex()
-                        .gap_2()
-                        .child(Icon::new(Glyph::ScanText).text_color(theme.primary))
-                        .child(div().font_semibold().child("选区助手"))
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child("OxPin"),
-                        ),
-                ),
-            )
-            .when(self.ai.pending.is_none(), |el| el.child(bar))
+            .child(crate::theme::title("选区助手", cx))
+            .when(self.ai.pending.is_none(), |el| el.child(self.tabs(cx)))
             .child(body)
             .child(
                 h_flex()
@@ -624,13 +714,22 @@ impl Render for Desk {
                             .text_color(theme.muted_foreground)
                             .child(self.status.clone()),
                     )
-                    .child(div().text_xs().text_color(theme.muted_foreground).child(
-                        if self.ai.job.is_some() {
+                    .child(
+                        Icon::new(Glyph::Shield)
+                            .small()
+                            .text_color(theme.muted_foreground),
+                    )
+                    .child(div().text_sm().text_color(theme.muted_foreground).child(
+                        if self.ai.pending.is_some() {
+                            "等待确认".to_owned()
+                        } else if self.ai.job.is_some() {
                             "模型处理中".to_owned()
+                        } else if matches!(self.page, Page::Models | Page::Actions) {
+                            "本机配置".to_owned()
                         } else if self.ai.total > 0 {
                             format!("会话 {} tokens", self.ai.total)
                         } else {
-                            "本地处理".into()
+                            "本地识别".into()
                         },
                     )),
             )

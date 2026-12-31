@@ -1,5 +1,7 @@
 use super::assistant::{PRESETS, ROUTES};
 use super::*;
+use crate::theme;
+use gpui_kit::prelude::FluentBuilder;
 use oxpin_ai::{Action, Model};
 
 impl Desk {
@@ -20,21 +22,36 @@ impl Desk {
             "我的动作"
         };
         let mut rail = v_flex()
-            .w(px(214.))
+            .w(px(217.))
             .flex_none()
             .p_3()
             .gap_3()
-            .bg(t.muted)
+            .bg(t.sidebar)
+            .border_r_1()
+            .border_color(t.border)
             .child(
                 h_flex()
                     .justify_between()
-                    .child(div().font_semibold().child(name))
+                    .child(theme::heading(name))
                     .child(if models {
-                        b("model-new", "＋ 新增")
+                        b("model-new", "新增")
                     } else {
-                        b("action-new", "＋ 新增")
+                        b("action-new", "新增")
                     }),
             );
+        let item = |icon: Glyph, name: String, active: bool| {
+            h_flex()
+                .gap_2()
+                .w_full()
+                .text_color(if active {
+                    t.sidebar_accent_foreground
+                } else {
+                    t.foreground
+                })
+                .child(Icon::new(icon).size(px(15.)))
+                .child(div().min_w_0().flex_1().truncate().child(name))
+                .when(active, |v| v.child(Icon::new(Glyph::Check).small()))
+        };
         let mut list = v_flex().gap_1();
         if models {
             for (i, m) in a.book.models.iter().enumerate() {
@@ -44,32 +61,55 @@ impl Desk {
                         .w_full()
                         .ghost()
                         .selected(a.profile == Some(i))
-                        .label(m.name.clone())
+                        .tooltip(m.name.clone())
+                        .child(item(
+                            if m.local() {
+                                Glyph::Monitor
+                            } else {
+                                Glyph::Globe
+                            },
+                            m.name.clone(),
+                            a.profile == Some(i),
+                        ))
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.ai.load_model(Some(i), p.clone(), w, cx);
                             cx.notify()
                         })),
                 )
             }
-            list = list.child(div().mt_4().mb_1().child(self.hint("快速填入服务地址", cx)));
+            let mut previous_local = None;
             for (i, (name, base)) in PRESETS.into_iter().enumerate() {
+                let preset = Model {
+                    name: name.into(),
+                    base: base.into(),
+                    anthropic: name == "Claude",
+                    ..Default::default()
+                };
+                let local = preset.local();
+                if previous_local.replace(local) != Some(local) {
+                    list = list.child(div().mt_3().ml_2().child(self.hint(
+                        if local {
+                            "本机服务"
+                        } else {
+                            "在线服务"
+                        },
+                        cx,
+                    )));
+                }
                 list = list.child(
                     Button::new(("preset", i))
                         .small()
                         .ghost()
-                        .label(name)
+                        .w_full()
+                        .h(px(30.))
+                        .child(item(
+                            if local { Glyph::Monitor } else { Glyph::Globe },
+                            name.to_owned(),
+                            false,
+                        ))
+                        .tooltip(format!("填入 {name} 服务地址"))
                         .on_click(cx.listener(move |s, _, w, cx| {
-                            s.ai.load_model(
-                                None,
-                                Model {
-                                    name: name.into(),
-                                    base: base.into(),
-                                    anthropic: name == "Claude",
-                                    ..Default::default()
-                                },
-                                w,
-                                cx,
-                            );
+                            s.ai.load_model(None, preset.clone(), w, cx);
                             cx.notify()
                         })),
                 );
@@ -82,7 +122,12 @@ impl Desk {
                         .w_full()
                         .ghost()
                         .selected(a.action_index == Some(i))
-                        .label(act.name.clone())
+                        .tooltip(act.name.clone())
+                        .child(item(
+                            Glyph::Zap,
+                            act.name.clone(),
+                            a.action_index == Some(i),
+                        ))
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.ai.load_action(Some(i), p.clone(), w, cx);
                             cx.notify()
@@ -95,7 +140,9 @@ impl Desk {
                     Button::new(("template", i))
                         .small()
                         .ghost()
-                        .label(act.name.clone())
+                        .w_full()
+                        .h(px(30.))
+                        .child(item(Glyph::FileText, act.name.clone(), false))
                         .on_click(cx.listener(move |s, _, w, cx| {
                             s.ai.load_action(None, act.clone(), w, cx);
                             cx.notify()
@@ -117,24 +164,28 @@ impl Desk {
                 .child(div().w(px(88.)).text_sm().child(label))
                 .child(div().flex_1().min_w_0().child(Input::new(input)))
         };
-        let mut form = v_flex().gap_3().p_5().w_full();
+        let mut form = v_flex().gap_3().p_6().w_full().max_w(px(820.));
         if models {
             form = form
                 .child(
                     h_flex()
                         .justify_between()
-                        .child(div().font_semibold().text_lg().child("连接你的模型"))
+                        .child(theme::heading(if a.profile.is_some() {
+                            "编辑模型"
+                        } else {
+                            "添加模型"
+                        }))
                         .child(b(
                             "local",
                             if a.book.only_local {
                                 "仅限本机 ✓"
                             } else {
-                                "允许自选服务"
+                                "允许在线服务"
                             },
                         )),
                 )
                 .child(self.hint(
-                    "优先使用本机服务。远程地址仅限 HTTPS，每次发送前都能检查内容。",
+                    "从左侧选择服务自动填入地址，或填写兼容接口。发送内容前会请你确认。",
                     cx,
                 ))
                 .child(labeled("配置名称", &a.name))
@@ -142,7 +193,7 @@ impl Desk {
                 .child(labeled("模型 ID", &a.model))
                 .child(labeled("密钥", &a.key))
                 .child(self.hint(
-                    "密钥由 Windows 凭据管理器保存。变更名称、地址或模型时需要重新填写。",
+                    "密钥存于 Windows 凭据管理器。修改名称、地址或模型后需重新填写。",
                     cx,
                 ))
                 .child(
@@ -177,8 +228,11 @@ impl Desk {
                     h_flex()
                         .gap_1()
                         .justify_end()
-                        .child(b("forget", "移除密钥"))
-                        .child(b("model-remove", "移除配置"))
+                        .when(a.profile.is_some(), |row| {
+                            row.child(b("forget", "移除密钥"))
+                                .child(b("model-remove", "移除配置"))
+                        })
+                        .child(div().flex_1())
                         .child(b("test", "测试连接"))
                         .child(b("model-save", "保存配置")),
                 )
@@ -219,7 +273,7 @@ impl Desk {
             } else {
                 a.action_model.as_str()
             };
-            form=form.child(div().font_semibold().text_lg().child("自定义智能动作"))
+            form=form.child(theme::heading("自定义智能动作"))
                 .child(self.hint("仅处理你指定的输入。动作无法执行系统命令，也不能自行获取密钥。",cx))
                 .child(labeled("动作名称",&a.title))
                 .child(h_flex().gap_2().child(self.hint("助手内快捷键   Ctrl +",cx)).child(div().w(px(68.)).child(Input::new(&a.shortcut))).child(self.hint("可留空",cx)))
@@ -228,7 +282,7 @@ impl Desk {
                 .child(self.hint("{{text}} 识字结果    {{selection}} 选中文字    {{image}} 完整选区图片",cx))
                 .child(self.hint("{{language}} 原语言    {{target_language}} 目标语言    {{instruction}} 临时要求",cx))
                 .child(h_flex().gap_2().child(b("action-model","切换模型")).child(self.hint(model.to_string(),cx)).child(b("action-output",a.output.label())))
-                .child(h_flex().gap_1().justify_end().child(b("import","粘贴 JSON")).child(b("export","复制 JSON")).child(b("action-remove","移除")).child(b("action-save","保存动作")));
+                .child(h_flex().gap_1().justify_end().child(b("import","粘贴 JSON")).child(b("export","复制 JSON")).when(a.action_index.is_some(), |row| row.child(b("action-remove","移除"))).child(b("action-save","保存动作")));
         }
         h_flex()
             .items_stretch()
@@ -269,7 +323,7 @@ impl Desk {
             "远程地址"
         };
         let info = format!(
-            "{place}   ·   {} 张图片   ·   {} 轮历史   ·   {} 字",
+            "{} 张图片   ·   {} 轮历史   ·   {} 字",
             req.images.len(),
             req.history.len(),
             text.chars().count()
@@ -298,11 +352,17 @@ impl Desk {
             .gap_3()
             .flex_1()
             .min_h_0()
-            .child(div().text_lg().font_semibold().child("确认发送内容"))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(theme::mark(Glyph::Shield, cx))
+                    .child(theme::heading("确认发送内容"))
+                    .child(theme::badge(place, cx)),
+            )
             .child(
                 h_flex()
                     .gap_3()
-                    .child(div().font_semibold().child(names))
+                    .child(div().font_semibold().min_w_0().truncate().child(names))
                     .child(self.hint(info, cx)),
             )
             .child(self.hint(dest, cx))
@@ -334,44 +394,36 @@ impl Desk {
     pub(super) fn translation(&self, cx: &Context<Self>) -> Div {
         let a = &self.ai;
         let b = |id, text| self.button(id, text, cx);
-        let mut panel = v_flex()
-            .w(px(384.))
-            .flex_none()
-            .p_4()
-            .gap_2()
-            .min_h_0()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(div().font_semibold().child("原位翻译"))
-                            .child(
-                                div()
-                                    .rounded_md()
-                                    .bg(cx.theme().muted)
-                                    .px_2()
-                                    .py_0p5()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(if self.picked.is_empty() {
-                                        format!("共 {} 段", self.blocks.len())
-                                    } else {
-                                        format!("已选 {} 段", self.picked.len())
-                                    }),
+        let mut panel =
+            v_flex()
+                .w(px(384.))
+                .flex_none()
+                .p_4()
+                .gap_2()
+                .min_h_0()
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .child(h_flex().gap_2().child(theme::heading("原位翻译")).child(
+                            theme::badge(
+                                if self.picked.is_empty() {
+                                    format!("全部 {} 段", self.blocks.len())
+                                } else {
+                                    format!("已选 {} 段", self.picked.len())
+                                },
+                                cx,
                             ),
-                    )
-                    .child(b("all", "选择全部")),
-            )
-            .child(
-                h_flex()
-                    .gap_1()
-                    .child(self.hint("译为", cx))
-                    .child(div().flex_1().child(Input::new(&a.target)))
-                    .child(b("save-language", "记住设置")),
-            )
-            .child(Input::new(&a.glossary));
+                        ))
+                        .child(b("all", "恢复全部")),
+                )
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .child(self.hint("译为", cx))
+                        .child(div().flex_1().child(Input::new(&a.target)))
+                        .child(b("save-language", "记住设置")),
+                )
+                .child(Input::new(&a.glossary));
         let mut rows = v_flex().gap_2();
         for (i, block) in self.blocks.iter().enumerate() {
             let selected = self.picked.contains(&i);
@@ -394,6 +446,9 @@ impl Desk {
                     cx.theme().primary
                 } else {
                     cx.theme().border
+                })
+                .when(selected || a.editing == Some(i), |row| {
+                    row.bg(cx.theme().sidebar_accent)
                 })
                 .child(self.hint(block.text.clone(), cx));
             if let Some(value) = a.lines.get(&i) {
@@ -450,15 +505,16 @@ impl Desk {
                 h_flex()
                     .gap_1()
                     .child(b("copy-lines", "复制译文"))
-                    .child(b("copy-picture", "复制译图"))
                     .child(b("pin-lines", "贴回原位"))
-                    .child(b("save-lines", "导出")),
+                    .child(b("save-lines", "导出"))
+                    .child(div().flex_1())
+                    .child(b("copy-picture", "复制译图")),
             );
         }
         panel
             .child(self.hint(
                 if a.rendered.is_some() {
-                    "点选图片可局部重译，按住空格对照原图。"
+                    "点译文可编辑，按住空格查看原图。"
                 } else {
                     "点选文字段落，未选择时翻译全部。"
                 },
@@ -480,6 +536,13 @@ impl Desk {
 
     fn send_bar(&self, label: &'static str, cx: &Context<Self>) -> Div {
         let a = &self.ai;
+        if a.job.is_none() && a.book.models.is_empty() {
+            return h_flex()
+                .gap_2()
+                .justify_between()
+                .child(self.hint("先连接本机或在线模型", cx))
+                .child(self.button("models", "配置模型", cx));
+        }
         let name = self
             .active_model()
             .map_or_else(|_| "选择模型".into(), |m| m.name);
@@ -490,7 +553,15 @@ impl Desk {
                 Button::new("current-model")
                     .ghost()
                     .small()
-                    .label(format!("{name}  ▾"))
+                    .h(px(30.))
+                    .tooltip(name.clone())
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .child(Icon::new(Glyph::Settings2).small())
+                            .child(div().max_w(px(126.)).truncate().child(name))
+                            .child(Icon::new(Glyph::ChevronDown).small()),
+                    )
                     .on_click(cx.listener(|s, _, w, cx| {
                         s.action(
                             if s.ai.book.models.is_empty()
@@ -511,8 +582,6 @@ impl Desk {
             )
             .child(if a.job.is_some() {
                 self.button("cancel", "停止", cx)
-            } else if a.book.models.is_empty() {
-                self.button("models", "配置模型", cx)
             } else {
                 self.button("send", label, cx)
             })
@@ -567,12 +636,40 @@ impl Desk {
                     .small()
                     .justify_start()
                     .w(relative(0.48))
-                    .h(px(34.))
+                    .h(px(38.))
                     .overflow_hidden()
-                    .icon(Icon::new(glyph).small().text_color(t.muted_foreground))
                     .tooltip(label.clone())
+                    .accessibility_label(label)
                     .selected(active)
-                    .label(label)
+                    .aria_selected(active)
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .child(Icon::new(glyph).size(px(16.)).text_color(
+                                if active || i < a.book.actions.len() {
+                                    t.sidebar_accent_foreground
+                                } else {
+                                    t.muted_foreground
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(13.))
+                                    .child(act.name.clone()),
+                            )
+                            .when(act.shortcut > 0, |row| {
+                                row.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(t.muted_foreground)
+                                        .child(format!("Ctrl+{}", act.shortcut)),
+                                )
+                            }),
+                    )
                     .on_click(cx.listener(move |s, _, w, cx| {
                         if active {
                             s.ai.picked_action = None;
@@ -594,18 +691,23 @@ impl Desk {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(
-                        div().font_semibold().child(
-                            a.picked_action
-                                .as_ref()
-                                .map_or("截图问答".to_owned(), |v| v.name.clone()),
-                        ),
-                    )
+                    .child(theme::heading(
+                        a.picked_action
+                            .as_ref()
+                            .map_or("截图问答".to_owned(), |v| v.name.clone()),
+                    ))
                     .child(b("reset-chat", "新会话")),
             );
         if a.answer.is_empty() {
             panel = panel
-                .child(self.hint("直接提问或选择动作。默认只处理识别结果。", cx))
+                .child(self.hint(
+                    if a.picked_action.is_some() {
+                        "再次点击可取消选择。发送前可核对内容。"
+                    } else {
+                        "选择一个动作，或在下方直接提问。"
+                    },
+                    cx,
+                ))
                 .child(
                     div()
                         .id("recommend")
@@ -654,12 +756,18 @@ impl Desk {
             panel = panel.child(
                 div()
                     .text_sm()
-                    .text_color(t.primary)
-                    .child("发现敏感内容，建议先使用遮盖副本。"),
+                    .text_color(t.sidebar_accent_foreground)
+                    .child("检测到敏感内容，建议先遮盖再发送。"),
             )
         }
         panel
-            .child(Textarea::new(&a.question).h(px(66.)))
+            .child(
+                div()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(t.border)
+                    .child(Textarea::new(&a.question).h(px(62.))),
+            )
             .child(
                 h_flex()
                     .gap_1()
@@ -671,7 +779,8 @@ impl Desk {
                             "仅文字"
                         },
                     ))
-                    .child(b("attach", "＋ 剪贴板图片"))
+                    .child(b("attach", "剪贴板图片"))
+                    .child(div().flex_1())
                     .child(b("actions", "编辑动作")),
             )
             .child(self.send_bar("核对并发送", cx))

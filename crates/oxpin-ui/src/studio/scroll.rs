@@ -340,7 +340,7 @@ impl Controller {
             .label(label)
             .on_click(cx.listener(move |v, _, w, cx| v.action(key, w, cx)));
         if key == "enter" {
-            b.primary()
+            b.primary().h(px(26.)).icon(Icon::new(Glyph::Check))
         } else {
             b.ghost().selected(key == "a" && self.automatic)
         }
@@ -415,14 +415,14 @@ impl Render for Controller {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(
-                        Icon::new(if self.horizontal {
+                    .child(theme::mark(
+                        if self.horizontal {
                             Glyph::ArrowRight
                         } else {
                             Glyph::ArrowDown
-                        })
-                        .text_color(theme.primary),
-                    )
+                        },
+                        cx,
+                    ))
                     .child(div().font_semibold().child(if self.horizontal {
                         "横向长截图"
                     } else {
@@ -458,7 +458,7 @@ impl Render for Controller {
                 div()
                     .text_xs()
                     .text_color(if self.paused {
-                        theme.primary
+                        theme.sidebar_accent_foreground
                     } else {
                         theme.muted_foreground
                     })

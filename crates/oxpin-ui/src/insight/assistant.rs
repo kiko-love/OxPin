@@ -213,14 +213,6 @@ impl Assistant {
         self.book = book;
         Ok(())
     }
-    pub fn load_current(&mut self, w: &mut Window, cx: &mut Context<Desk>) {
-        let i = self.profile;
-        let m = i
-            .and_then(|k| self.book.models.get(k))
-            .cloned()
-            .unwrap_or_default();
-        self.load_model(i, m, w, cx);
-    }
     pub fn load_model(
         &mut self,
         i: Option<usize>,

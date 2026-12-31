@@ -1,5 +1,6 @@
 //! 工具栏保留独立状态，拖动选区和绘制时不重新构造颜色选择器。
 use super::*;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     assets::IconName as Glyph,
     component::{
@@ -12,7 +13,8 @@ use gpui_kit::{
         v_flex,
     },
 };
-pub(super) const WIDTH: f32 = 720.;
+pub(super) const WIDTH: f32 = 834.;
+const COMPACT: f32 = 730.;
 pub(super) const HEIGHT: f32 = 48.;
 const MAIN: [(Tool, Glyph, &str); 10] = [
     (Tool::Select, Glyph::MousePointer2, "选择、移动和编辑  V"),
@@ -102,6 +104,10 @@ impl Tools {
         )
     }
 
+    pub fn show_main_tools(&mut self) {
+        self.more = false;
+    }
+
     pub fn editing_style(&self, cx: &App) -> bool {
         self.adjusting || self.color.read(cx).is_open()
     }
@@ -151,9 +157,21 @@ impl Tools {
 }
 
 impl Render for Tools {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let wide = self.owner.upgrade().is_some_and(|view| {
+            let view = view.read(cx);
+            view.selection.is_some_and(|r| {
+                view.selection_viewport(r, window.scale_factor()).width() >= WIDTH + 12.
+            })
+        });
+        let action = |id: &'static str, icon, caption: &'static str| {
+            Button::new(id)
+                .with_size(px(28.))
+                .icon(Icon::new(icon).size(px(16.)))
+                .when(wide, |b| b.small().h(px(30.)).px_2().label(caption))
+        };
         let border = cx.theme().border;
-        let divider = || div().h(px(18.)).w(px(1.)).bg(border);
+        let divider = || div().flex_none().h(px(18.)).w(px(1.)).mx(px(2.)).bg(border);
         let mut bar = h_flex()
             .size_full()
             .items_center()
@@ -171,12 +189,14 @@ impl Render for Tools {
                     .ghost()
                     .with_size(px(26.))
                     .icon(Icon::new(icon).text_color(if tool == self.tool {
-                        cx.theme().primary
+                        cx.theme().sidebar_accent_foreground
                     } else {
                         cx.theme().foreground
                     }))
                     .tooltip(name)
                     .selected(tool == self.tool)
+                    .aria_selected(tool == self.tool)
+                    .accessibility_label(name)
                     .on_click(cx.listener(move |this, _, w, cx| {
                         this.tool = tool;
                         let _ = this.owner.update(cx, |ov, cx| {
@@ -194,8 +214,12 @@ impl Render for Tools {
             .child(
                 Button::new("more")
                     .ghost()
-                    .with_size(px(26.))
-                    .icon(Icon::new(Glyph::Ellipsis))
+                    .with_size(px(28.))
+                    .icon(Icon::new(if self.more {
+                        Glyph::ArrowLeft
+                    } else {
+                        Glyph::Ellipsis
+                    }))
                     .tooltip(if self.more {
                         "常用工具"
                     } else {
@@ -218,7 +242,7 @@ impl Render for Tools {
         if self.selected {
             bar = bar.child(
                 Button::new("apply")
-                    .with_size(px(26.))
+                    .with_size(px(28.))
                     .ghost()
                     .icon(Icon::new(Glyph::Check))
                     .tooltip("应用颜色及线宽到所选标注")
@@ -235,7 +259,7 @@ impl Render for Tools {
             let owner = self.owner.clone();
             bar = bar.child(
                 Button::new("sample")
-                    .with_size(px(26.))
+                    .with_size(px(28.))
                     .ghost()
                     .icon(Icon::new(Glyph::Pipette))
                     .tooltip("屏幕取色  I · 点击复制 HEX")
@@ -255,7 +279,7 @@ impl Render for Tools {
             let owner = self.owner.clone();
             bar = bar.child(
                 Button::new(id)
-                    .with_size(px(26.))
+                    .with_size(px(28.))
                     .ghost()
                     .icon(Icon::new(icon))
                     .tooltip(tip)
@@ -267,39 +291,46 @@ impl Render for Tools {
         }
         let reader = self.owner.clone();
         bar = bar.child(divider()).child(
-            Button::new("extract-text")
-                .with_size(px(26.))
+            action("extract-text", Glyph::ScanText, "识字")
                 .ghost()
-                .icon(Icon::new(Glyph::ScanText))
                 .tooltip("提取文字  E · 直接复制 Ctrl+Shift+C")
                 .on_click(move |_, w, cx| {
                     let _ = reader.update(cx, |ov, cx| ov.read_text(false, w, cx));
+                }),
+        );
+        let translator = self.owner.clone();
+        bar = bar.child(
+            action("quick-translate", Glyph::Languages, "翻译")
+                .ghost()
+                .tooltip("原位翻译  F")
+                .on_click(move |_, w, cx| {
+                    let _ = translator.update(cx, |ov, _| ov.translate(w));
                 }),
         );
         let owner = self.owner.clone();
         bar = bar.child(
             Popover::new("capture-output")
                 .trigger(
-                    Button::new("output-menu")
-                        .with_size(px(26.))
+                    action("output-menu", Glyph::Sparkles, "工具")
                         .ghost()
-                        .icon(Icon::new(Glyph::PanelsTopLeft))
-                        .tooltip("翻译 F、智能动作 Y、长截图与导出"),
+                        .tooltip("智能动作、长截图与导出"),
                 )
                 .content(move |_, _, cx| {
                     let mut menu = v_flex().w(px(214.)).gap_1().p_1();
                     for (id, icon, label, key) in [
-                        ("translate", Glyph::ScanText, "原位翻译", "F"),
-                        ("ai", Glyph::ScanLine, "智能动作与问答", "Y"),
+                        ("ai", Glyph::Sparkles, "智能动作与问答", "Y"),
+                        ("words", Glyph::ScanText, "定位文字", "L"),
+                        ("table", Glyph::Grid2x2, "识别表格", "G"),
+                        ("code", Glyph::QrCode, "识别二维码或条码", "Q"),
+                        ("mask", Glyph::Shield, "隐私遮盖", "D"),
                         ("vertical", Glyph::ArrowDown, "纵向长截图", "J"),
                         ("horizontal", Glyph::ArrowRight, "横向长截图", "Shift+J"),
-                        ("code", Glyph::QrCode, "识别二维码或条码", "Q"),
-                        ("words", Glyph::ScanText, "定位文字", "L"),
-                        ("table", Glyph::PanelsTopLeft, "识别表格", "G"),
-                        ("mask", Glyph::ScanLine, "隐私遮盖", "D"),
                         ("preview", Glyph::FileImage, "导出预览", "O"),
                     ] {
                         let owner = owner.clone();
+                        if id == "vertical" {
+                            menu = menu.child(div().h(px(1.)).my_1().bg(cx.theme().border));
+                        }
                         menu = menu.child(
                             Button::new(id)
                                 .w_full()
@@ -308,7 +339,9 @@ impl Render for Tools {
                                     h_flex()
                                         .w_full()
                                         .gap_2()
-                                        .child(Icon::new(icon))
+                                        .child(
+                                            Icon::new(icon).text_color(cx.theme().muted_foreground),
+                                        )
                                         .child(div().flex_1().child(label))
                                         .child(
                                             div()
@@ -319,7 +352,6 @@ impl Render for Tools {
                                 )
                                 .on_click(move |_, w, cx| {
                                     let _ = owner.update(cx, |ov, cx| match id {
-                                        "translate" => ov.translate(w),
                                         "ai" => {
                                             ov.finish(FinishAction::Inspect(crate::Page::Chat), w)
                                         }
@@ -341,6 +373,7 @@ impl Render for Tools {
                     menu
                 }),
         );
+        bar = bar.child(divider());
         for (id, icon, tip, action) in [
             ("pin", Glyph::Pin, "贴图  F3 / P", FinishAction::Pin),
             ("copy", Glyph::Copy, "复制  Ctrl+C", FinishAction::Copy),
@@ -348,7 +381,7 @@ impl Render for Tools {
         ] {
             let owner = self.owner.clone();
             let btn = Button::new(id)
-                .with_size(px(26.))
+                .with_size(px(28.))
                 .icon(Icon::new(icon))
                 .tooltip(tip)
                 .on_click(move |_, w, cx| {
@@ -356,13 +389,14 @@ impl Render for Tools {
                 });
             bar = bar.child(if action == FinishAction::Copy {
                 btn.primary()
+                    .when(wide, |b| b.small().h(px(30.)).label("复制"))
             } else {
                 btn.ghost()
             });
         }
         bar = bar.child(
             Button::new("cancel")
-                .with_size(px(26.))
+                .with_size(px(28.))
                 .ghost()
                 .icon(Icon::new(Glyph::X))
                 .tooltip("取消  Esc")
@@ -378,13 +412,15 @@ impl Render for Tools {
             .border_1()
             .border_color(border)
             .rounded_xl()
-            .shadow_sm()
+            .shadow_md()
             .child(bar)
     }
 }
 pub(super) fn position(r: SelRect, v: SelRect, release: Option<[f32; 2]>) -> (f32, f32, f32, f32) {
-    let tw = WIDTH.min((v.width() - 12.).max(160.));
-    let th = HEIGHT * (WIDTH / tw).ceil();
+    let available = (v.width() - 12.).max(160.);
+    let width = if available >= WIDTH { WIDTH } else { COMPACT };
+    let tw = width.min(available);
+    let th = HEIGHT * (width / tw).ceil();
     let x = (r.x1 - tw).clamp(v.x0 + 6., (v.x1 - tw - 6.).max(v.x0 + 6.));
     let y = if r.y1 + th + 16. <= v.y1 {
         r.y1 + 10.
@@ -418,6 +454,14 @@ mod tests {
             let (x, y, _, _) = position(sel, SelRect::from_two((0., 0.), (1920., 1080.)), None);
             assert!(x >= 0. && y >= 0. && x + WIDTH <= 1920. && y + HEIGHT <= 1080.);
         }
+    }
+
+    #[test]
+    fn compact_layout_uses_one_row_on_an_800_pixel_display() {
+        let v = SelRect::from_two((0., 0.), (800., 600.));
+        let (_, _, w, h) = position(v, v, None);
+        assert_eq!(w, super::COMPACT);
+        assert_eq!(h, HEIGHT);
     }
 
     #[test]

@@ -3,7 +3,7 @@ use super::*;
 use gpui_kit::{
     assets::IconName as Glyph,
     component::{
-        ActiveTheme, Icon, Sizable, StyledExt,
+        ActiveTheme, Icon, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
         input::{Textarea, TextareaState},
@@ -141,17 +141,26 @@ impl OverlayWindow {
             .p_3()
             .gap_3()
             .rounded_lg()
+            .shadow_md()
             .child(
                 h_flex()
                     .gap_2()
-                    .child(Icon::new(Glyph::ScanText).text_color(cx.theme().primary))
-                    .child(div().font_semibold().child(if self.barcode {
+                    .child(crate::theme::mark(
+                        if self.barcode {
+                            Glyph::QrCode
+                        } else {
+                            Glyph::ScanText
+                        },
+                        cx,
+                    ))
+                    .child(crate::theme::heading(if self.barcode {
                         "条码内容"
                     } else {
                         "提取文字"
                     }))
                     .child(
                         div()
+                            .min_w_0()
                             .flex_1()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
@@ -192,13 +201,13 @@ impl OverlayWindow {
                             div()
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("可编辑或选中部分文字复制"),
+                                .child("选中后 Ctrl+C 复制选段"),
                         )
                         .child(
                             Button::new("copy-ocr")
                                 .primary()
                                 .icon(Icon::new(Glyph::Copy))
-                                .label("复制全部")
+                                .label("复制全部   Ctrl+Enter")
                                 .tooltip("复制并退出  Ctrl+Enter")
                                 .on_click(cx.listener(|ov, _, w, cx| ov.copy_text(w, cx))),
                         ),
