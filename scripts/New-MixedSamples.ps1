@@ -1,7 +1,7 @@
 #Requires -Version 7
 # Draw only these strings for pixel-identical tests on hosts without CJK fonts.
 [CmdletBinding()]
-param([string]$Output = (Join-Path $PSScriptRoot '../target/ocr-mixed'))
+param([string]$Output = (Join-Path $PSScriptRoot '../target/ocr-mixed'),[switch]$Additional)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 [void][IO.Directory]::CreateDirectory($Output)
@@ -19,6 +19,16 @@ $cases = @(
     '本地模式 Offline~下载队列 5 items~缓存大小 283 MB',
     '代码审查 Review~合并分支 develop~测试通过 42/42'
 )
+if ($Additional) {
+    $cases=@(
+        '余额 USD 920.05','费用 EUR 1,240.00','预估 CNY 94.80','实付 HKD 0.99',
+        '退款 USD 16.02','合计 CNY 602.50','价格 GBP 70.30','运费 CNY 7.00',
+        '批次 A0128','编号 RK-0042','订单 ID000726','编号 QA73918',
+        '工单 PR-008','版本 v1.07.4','预订 R02104','物流 SF502917',
+        '窗口Window12','试用Pro版','任务DevTools','连接USB3',
+        '恢复WiFi网络','导出PNG图片','开发者API入口','本机OCR识别'
+    )
+}
 $sheet=[Drawing.Bitmap]::new(560,8600)
 $g=[Drawing.Graphics]::FromImage($sheet)
 $g.Clear([Drawing.Color]::White)

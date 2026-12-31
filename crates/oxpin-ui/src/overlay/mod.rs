@@ -23,6 +23,10 @@ pub enum FinishAction {
     Save,
     Copy,
     Pin,
+    Preview,
+    Inspect(crate::Page),
+    Translate([i32; 2]),
+    Long(oxpin_capture::Screen, bool),
 }
 
 /// 覆盖层 → 宿主 的完成事件；坐标为帧内物理像素。
@@ -82,6 +86,7 @@ pub(super) struct OverlayWindow {
     strokes: Vec<Stroke>,
     active: Option<Annotation>,
     ocr: Option<ocr::Panel>,
+    barcode: bool,
     pub(super) quick_text: bool,
     pub(super) magnifier: bool,
     focus: FocusHandle,
@@ -135,6 +140,7 @@ impl OverlayWindow {
             strokes: vec![],
             active: None,
             ocr: None,
+            barcode: false,
             quick_text: false,
             magnifier: true,
             focus,
@@ -150,6 +156,12 @@ impl OverlayWindow {
             .map(|[x, y]| point(px(x as f32 / scale), px(y as f32 / scale)))
             .unwrap_or_else(|| window.mouse_position());
         view.request_snap(pos, scale);
+        if let Some(at) = view.picker.requested
+            && let Some(raw) = view.image.as_bytes(0)
+            && let Some(hit) = SnapRect::solid_control(at, raw, size)
+        {
+            view.picker.update(at, vec![hit]);
+        }
         view
     }
 
@@ -241,6 +253,17 @@ impl OverlayWindow {
         {
             regions[0] = regions[0].align_flat_edges(at, pixels, self.size);
         }
+        if self.picker.requested == Some(at)
+            && let Some(hit) = self.picker.current()
+            && hit.contains(at)
+            && !self.picker.multiple()
+            && !self.picker.window_only
+            && regions.first().is_none_or(|parent| {
+                parent.w > hit.w * 2 && parent.h > hit.h * 2 && parent.contains(at)
+            })
+        {
+            regions.insert(0, hit);
+        }
         let changed = self.picker.update(at, regions);
         if self.origin.is_some() {
             return;
@@ -248,7 +271,7 @@ impl OverlayWindow {
         if self.picker.requested == Some(at)
             && let Some(hit) = self.picker.current()
             && let Some((when, scale)) = self.pending_click.take()
-            && when.elapsed() < std::time::Duration::from_millis(500)
+            && when.elapsed() < std::time::Duration::from_millis(1100)
         {
             self.select(hit.rect(scale), scale, cx);
             cx.notify();
@@ -268,6 +291,20 @@ impl OverlayWindow {
         if self.picker.step(steps) {
             cx.notify();
         }
+    }
+
+    fn translate(&mut self, w: &mut Window) {
+        if let Some(r) = self.selection {
+            let (x, y, _, _) = r.to_physical(w.scale_factor(), self.size.0, self.size.1);
+            let at = self.edit.desktop.global([x, y]);
+            self.finish(FinishAction::Translate(at), w);
+        }
+    }
+    fn retire(&self, w: &mut Window) {
+        if let Some(id) = crate::native_id(w) {
+            oxpin_system::floating::retire(id);
+        }
+        w.remove_window()
     }
 
     fn on_key(&mut self, key: &Keystroke, w: &mut Window, cx: &mut Context<Self>) {
@@ -309,8 +346,16 @@ impl OverlayWindow {
         }
         match (key.key.as_str(), key.modifiers.control) {
             ("escape", _) if self.edit.picking => self.context_back(w, cx),
-            ("escape", _) => w.remove_window(),
+            ("escape", _) => self.retire(w),
             ("enter", _) | ("s", true) => self.finish(FinishAction::Save, w),
+            ("g", false) => self.finish(FinishAction::Inspect(crate::Page::Table), w),
+            ("l", false) => self.finish(FinishAction::Inspect(crate::Page::Text), w),
+            ("d", false) => self.finish(FinishAction::Inspect(crate::Page::Privacy), w),
+            ("f", false) => self.translate(w),
+            ("y", false) => self.finish(FinishAction::Inspect(crate::Page::Chat), w),
+            ("q", false) => self.read_code(w, cx),
+            ("j", false) => self.long(key.modifiers.shift, w, cx),
+            ("o", false) => self.finish(FinishAction::Preview, w),
             ("e", false) if !key.modifiers.alt => self.read_text(false, w, cx),
             ("c", true) if key.modifiers.shift => self.read_text(true, w, cx),
             ("c", true) => self.finish(FinishAction::Copy, w),
@@ -343,6 +388,7 @@ impl OverlayWindow {
                     cx.notify();
                     entity.update(cx, |t, cx| {
                         t.selected = false;
+                        t.show_main_tools();
                         t.tool = match key.key.as_str() {
                             "t" => Tool::Text,
                             "m" => Tool::Mosaic,
@@ -483,6 +529,36 @@ impl OverlayWindow {
         }
     }
 
+    fn long(&mut self, horizontal: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(r) = self.selection else { return };
+        let (x, y, width, height) = r.to_physical(w.scale_factor(), self.size.0, self.size.1);
+        if self.edit.pin_editor
+            || !self.strokes.is_empty()
+            || width.min(height) < 32
+            || u64::from(width) * u64::from(height) > 12_000_000
+        {
+            self.barcode = false;
+            self.ocr = Some(ocr::Panel::Error(
+                "请在标注前选取屏幕区域。边长至少 32 像素，面积不超过 1200 万像素。".into(),
+            ));
+            cx.notify();
+            return;
+        }
+        let [x, y] = self.edit.desktop.global([x, y]);
+        self.finish(
+            FinishAction::Long(
+                oxpin_capture::Screen {
+                    x,
+                    y,
+                    w: width as i32,
+                    h: height as i32,
+                },
+                horizontal,
+            ),
+            w,
+        )
+    }
+
     fn finish(&mut self, action: FinishAction, window: &mut Window) {
         self.remember(window.scale_factor());
         if let Some(r) = self.selection.take() {
@@ -522,25 +598,24 @@ impl Render for OverlayWindow {
         let scale = window.scale_factor();
         let viewport = window.viewport_size();
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
-        if let Some(timing) = self.first.take() {
-            // Cold WinML initialization can contend with D3D setup even on a
-            // worker. Submit the interactive frame before scheduling the load.
-            if self.quick_text {
-                window.on_next_frame(|_, cx| {
-                    cx.background_executor()
-                        .spawn(async { oxpin_ocr::preload() })
-                        .detach();
-                });
-            }
-            if self.metrics.is_some() {
-                let first = timing.start.elapsed().as_micros();
-                window.on_next_frame(move |_, _| {
+        if self.first.is_some() && self.quick_text {
+            // WinML and the initial swapchain contend on cold Windows VMs.
+            window.on_next_frame(|_, cx| {
+                cx.background_executor()
+                    .spawn(async { oxpin_ocr::preload() })
+                    .detach()
+            });
+        }
+        if let Some(timing) = self.first.take()
+            && self.metrics.is_some()
+        {
+            let first = timing.start.elapsed().as_micros();
+            window.on_next_frame(move |_, _| {
                     eprintln!(
                         "[oxpin] capture={}us first-render={first}us next-frame={}us viewport={width}x{height} scale={scale}",
                         timing.capture.as_micros(), timing.start.elapsed().as_micros()
                     );
                 });
-            }
         }
         if (self.origin.is_some() || self.active.is_some())
             && let Some(times) = &mut self.metrics
@@ -580,6 +655,7 @@ impl Render for OverlayWindow {
             let r = s.rect(scale).clipped(width, height);
             surface = surface.child(outline(r, scale, width, height));
             if self.picker.multiple() {
+                let (level, count) = self.picker.position();
                 let y = if r.y0 > 32. {
                     r.y0 - 30.
                 } else if r.y1 + 32. < height {
@@ -601,7 +677,7 @@ impl Render for OverlayWindow {
                         .text_color(white())
                         .text_size(px(12.))
                         .child(format!(
-                            "{} × {}   ·   滚轮切换范围",
+                            "{} × {}   ·   滚轮 {level}/{count}",
                             (r.width() * scale).round() as u32,
                             (r.height() * scale).round() as u32
                         )),

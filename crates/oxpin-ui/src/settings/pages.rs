@@ -37,9 +37,10 @@ impl SettingsWindow {
     pub(super) fn pages(cx: &Context<Self>) -> [SettingPage; 6] {
         let quick = Self::item(
             cx,
-            &["快速截图", "快捷键", "开始截图"],
+            &["快速截图", "快捷键", "开始截图", "OCR", "提取文字"],
             |this, cx| {
                 let events = this.events.clone();
+                let text_events = this.events.clone();
                 let icon = h_flex()
                     .justify_center()
                     .size(px(46.))
@@ -50,7 +51,7 @@ impl SettingsWindow {
                 let detail = v_flex()
                     .flex_1()
                     .gap_1()
-                    .child(div().font_semibold().child("截取屏幕"))
+                    .child(theme::heading("截取屏幕"))
                     .child(
                         h_flex()
                             .gap_2()
@@ -59,7 +60,7 @@ impl SettingsWindow {
                                 div()
                                     .text_sm()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child("随时框选并标注"),
+                                    .child("框选、标注与分享"),
                             ),
                     );
                 let capture = Button::new("capture-now")
@@ -74,6 +75,16 @@ impl SettingsWindow {
                     .w_full()
                     .child(icon)
                     .child(detail)
+                    .child(
+                        Button::new("quick-ocr")
+                            .outline()
+                            .icon(Icon::new(Glyph::ScanText))
+                            .label("提取文字")
+                            .tooltip("框选后在本机识别并复制")
+                            .on_click(move |_, _, _| {
+                                let _ = text_events.try_send(UiEvent::CaptureText(Instant::now()));
+                            }),
+                    )
                     .child(capture)
             },
         );
@@ -122,9 +133,9 @@ impl SettingsWindow {
         });
         let system = SettingPage::new("系统")
             .icon(Glyph::Settings2)
-            .group(SettingGroup::new().title("快速截图").item(quick))
+            .group(SettingGroup::new().title("快速开始").item(quick))
             .group(SettingGroup::new().title("常规").item(startup).item(copy))
-            .group(SettingGroup::new().title("重置").item(reset));
+            .group(SettingGroup::new().title("恢复设置").item(reset));
 
         let capture = SettingPage::new("截图")
             .icon(Glyph::ScanLine)
@@ -179,6 +190,43 @@ impl SettingsWindow {
                             row("截图识字", hint, control, cx)
                         },
                     ))
+                    .item(Self::item(cx, &["暂停","冲突","排除"],|this,cx|{
+                       v_flex().gap_2().child("按应用暂停快捷键")
+                         .child(div().text_sm().text_color(cx.theme().muted_foreground).child("填写进程名可暂停全部快捷键，等号后可指定按键。多个应用用分号分隔。"))
+                         .child(h_flex().gap_2().child(div().flex_1().child(Input::new(&this.exceptions))).child(
+                          Button::new("apply-rules").label("应用").on_click(cx.listener(|this,_,w,cx|{
+                            let value=this.exceptions.read(cx).value().trim().to_owned();
+                            if !oxpin_system::hotkey::validate_rules(&value) {
+                                w.push_notification(Notification::error("请检查进程名与按键，如 Code.exe=F1,F3"),cx);
+                            } else if this.change(w,cx,|cfg|cfg.hotkey_exceptions=value){
+                                w.push_notification(Notification::success("快捷键规则已更新"),cx);
+                            }
+                          }))))
+                    }))
+                    .item(Self::item(cx, &["AI","模型","翻译","智能动作"],|_,cx|{
+                        row("AI 模型与动作","自定义服务、任务模型和个人动作。默认关闭联网请求",
+                            Button::new("open-models").label("配置模型").on_click(cx.listener(|s,_,_,_|{
+                                let _=s.events.try_send(crate::UiEvent::Models);
+                            })),cx)
+                    }))
+                    .item(Self::item(cx, &["预加载","识字","OCR"],|this,cx|{
+                        let modes=[Some(false),None,Some(true)];
+                        let current=this.cfg().idle_ocr;
+                        let desc=match current {
+                            None=>"启动后短暂预热，释放未使用的模型",
+                            Some(true)=>"优先首次响应，模型会保留在内存中",
+                            Some(false)=>"首次识字时加载，启动占用更低",
+                        };
+                        let group=ButtonGroup::new("ocr-load").outline()
+                            .children(["按需","均衡","常驻"].into_iter().enumerate().map(|(i,name)|
+                                Button::new(("ocr-level",i)).label(name).selected(modes[i]==current)))
+                            .on_click(cx.listener(move |s,selected:&Vec<usize>,w,cx|{
+                                if let Some(&i)=selected.first() {
+                                    s.change(w,cx,|c|c.idle_ocr=modes[i]);
+                                }
+                            }));
+                        row("识字加速",desc,group,cx)
+                    }))
                     .item(Self::item(cx, &["截图延迟", "定时"], |this, cx| {
                         const DELAYS: [u32; 4] = [0, 100, 300, 1000];
                         let delay = this.cfg().capture_delay_ms;
@@ -207,6 +255,15 @@ impl SettingsWindow {
                     [
                         ("切换控件和窗口", "滚轮 ↑ ↓"),
                         ("撤销标注", "Ctrl + Z"),
+                        ("纵向长截图", "J"),
+                        ("横向长截图", "Shift + J"),
+                        ("条码与二维码", "Q"),
+                        ("原位翻译", "F"),
+                        ("智能动作与问答", "Y"),
+                        ("识别表格", "G"),
+                        ("隐私遮盖", "D"),
+                        ("定位文字", "L"),
+                        ("导出预览", "O"),
                         ("提取并编辑文字", "E"),
                         ("识别并复制文字", "Ctrl + Shift + C"),
                         ("复制选区", "Ctrl + C"),
@@ -293,17 +350,45 @@ impl SettingsWindow {
                         ]
                         .into_iter()
                         .map(|(mode, icon, label)| {
-                            let button = Button::new(label);
-                            let button = if mode == active {
-                                button.primary()
-                            } else {
-                                button
+                            let dark = match mode {
+                                Appearance::System => {
+                                    gpui_kit::component::ThemeMode::from(cx.window_appearance())
+                                        .is_dark()
+                                }
+                                Appearance::Dark => true,
+                                Appearance::Light => false,
                             };
-                            button
+                            let surface = rgb(if dark { 0x20242c } else { 0xffffff });
+                            let canvas = rgb(if dark { 0x151920 } else { 0xeff3f8 });
+                            let preview = h_flex()
+                                .w_full()
+                                .h(px(52.))
+                                .p_1()
+                                .bg(surface)
+                                .rounded_md()
+                                .border_1()
+                                .border_color(cx.theme().border)
+                                .child(div().w(px(27.)).h_full().p_1().child(
+                                    div().w_full().h(px(5.)).bg(cx.theme().primary).rounded_sm(),
+                                ))
+                                .child(div().flex_1().h_full().bg(canvas).rounded_sm());
+                            theme::choice(Button::new(label), mode == active, cx)
+                                .accessibility_label(label)
                                 .flex_1()
-                                .h(px(64.))
-                                .label(label)
-                                .icon(Icon::new(icon))
+                                .min_w_0()
+                                .h(px(108.))
+                                .child(
+                                    v_flex().w_full().gap_2().child(preview).child(
+                                        h_flex()
+                                            .w_full()
+                                            .gap_2()
+                                            .child(Icon::new(icon))
+                                            .child(div().flex_1().child(label))
+                                            .children(
+                                                (mode == active).then(|| Icon::new(Glyph::Check)),
+                                            ),
+                                    ),
+                                )
                                 .on_click(cx.listener(move |this, _, w, cx| {
                                     this.change(w, cx, |cfg| cfg.appearance = mode);
                                 }))

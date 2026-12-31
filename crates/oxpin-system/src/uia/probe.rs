@@ -172,7 +172,12 @@ fn real_window_geometry() {
         let mut other = 0;
         let mut leaf_misses = std::collections::BTreeMap::new();
         let mut depth = 0;
-        let count = expected.len().min(40);
+        let limit = if std::env::var_os("OXPIN_PROBE_ALL").is_some() {
+            240
+        } else {
+            40
+        };
+        let count = expected.len().min(limit);
         for i in 0..if count == 0 { 9 } else { count } {
             let target = if let Some(ix) = (i * expected.len()).checked_div(count) {
                 expected[ix]

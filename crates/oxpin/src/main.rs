@@ -76,7 +76,9 @@ fn main() -> anyhow::Result<()> {
     let hide_key = oxpin_system::HotkeyManager::new("Ctrl+Shift+F3").ok();
     let pin_id = pin_key.as_ref().and_then(|m| m.capture()).map(|k| k.id());
     let toggle_id = hide_key.as_ref().and_then(|m| m.capture()).map(|k| k.id());
-    let hotkey = RefCell::new(hotkey);
+    let hotkey = std::rc::Rc::new(RefCell::new(hotkey));
+    let primary = hotkey.clone();
+    let optional = RefCell::new([text_hotkey, pin_key, hide_key]);
     let ui = events.clone();
     GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
         if ev.state() != HotKeyState::Pressed {
@@ -112,6 +114,13 @@ fn main() -> anyhow::Result<()> {
         pin_hotkey: pin_id.is_some(),
         hide_hotkey: toggle_id.is_some(),
         text_hotkey: text_id.map(|_| OCR_KEY),
+        apply_rules: Box::new(move |rules, exe| {
+            let mut result = primary.borrow_mut().apply_exceptions(rules, exe);
+            for key in optional.borrow_mut().iter_mut().flatten() {
+                result = result.and(key.apply_exceptions(rules, exe));
+            }
+            result.map_err(|e| e.to_string())
+        }),
         register: Box::new(move |spec| {
             let key = hotkey
                 .borrow_mut()

@@ -106,11 +106,14 @@ impl RegionDetector {
                 let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
                 let automation = com.then(Controls::new).flatten();
                 if let Some(controls) = &automation {
-                    // Pay UIA's initial service connection cost on this MTA
-                    // before a gesture. No properties, children, hit testing or
-                    // other applications are queried during this handshake.
-                    // SAFETY: the interface and temporary root stay on this MTA.
-                    drop(unsafe { controls.automation.GetRootElement() });
+                    // Initialize the same cache shape used for the first hit.
+                    // Query only the desktop root. No subtree or window text.
+                    // SAFETY: all references and the temporary root stay on this MTA.
+                    drop(unsafe {
+                        controls
+                            .automation
+                            .GetRootElementBuildCache(&controls.point_cache)
+                    });
                 }
                 let metrics = std::env::var_os("OXPIN_METRICS").is_some();
                 let mut snapshot = Snapshot::default();
@@ -389,6 +392,7 @@ struct Snapshot {
     rects: Vec<SnapRect>,
     refresh_at: Option<Instant>,
     chromium: bool,
+    explorer: bool,
 }
 
 fn window_class(hwnd: HWND) -> String {
@@ -402,7 +406,7 @@ impl Snapshot {
         let Some((start, _, window)) = self.key else {
             return false;
         };
-        self.chromium
+        (self.chromium || self.explorer)
             && self.refresh_at.is_some()
             && start == session
             && regions.last() == Some(&window)
@@ -423,9 +427,12 @@ impl Snapshot {
             self.key = Some(key);
             let class = window_class(hwnd);
             self.chromium = class.starts_with("Chrome_WidgetWin");
-            self.refresh_at =
-                (self.chromium || class.starts_with("Qt") || class.starts_with("WeChat"))
-                    .then(|| Instant::now() + std::time::Duration::from_millis(150));
+            self.explorer = matches!(class.as_str(), "CabinetWClass" | "ExploreWClass");
+            self.refresh_at = (self.chromium
+                || self.explorer
+                || class.starts_with("Qt")
+                || class.starts_with("WeChat"))
+            .then(|| Instant::now() + std::time::Duration::from_millis(60));
         } else if self
             .refresh_at
             .is_some_and(|deadline| Instant::now() >= deadline)
@@ -435,6 +442,26 @@ impl Snapshot {
             if !fresh.is_empty() {
                 self.rects = fresh;
             }
+        }
+    }
+    // A newly opened Explorer can expose the containing DirectUI pane before
+    // its header items. A resolved item needs no second tree enumeration.
+    fn accept_explorer_hit(
+        &mut self,
+        session: Instant,
+        window: SnapRect,
+        at: [i32; 2],
+        regions: &[SnapRect],
+    ) {
+        if self.explorer
+            && self
+                .key
+                .is_some_and(|(id, _, bounds)| id == session && bounds == window)
+            && regions
+                .iter()
+                .any(|r| r.contains(at[0], at[1]) && r.h <= 96 && r.area() <= window.area() / 6)
+        {
+            self.refresh_at = None;
         }
     }
     fn hits(&self, at: [i32; 2], regions: &mut Vec<SnapRect>) {
@@ -514,17 +541,11 @@ fn accessible_hit(hwnd: HWND, at: [i32; 2], outer: SnapRect, regions: &mut Vec<S
 }
 
 fn ordered(mut regions: Vec<SnapRect>) -> Vec<SnapRect> {
-    regions.sort_by_key(|r| r.area());
+    // Every rectangle already contains the pointer and is clipped to the
+    // same top-level window. UIA siblings can overlap (scrollbars, headers,
+    // tab strips). Preserve those alternatives for deliberate wheel selection.
+    regions.sort_unstable_by_key(|r| (r.area(), r.y, r.x, r.h, r.w));
     regions.dedup();
-    // 交错窗口形成的局部重叠不属于父子层级，滚轮只向外扩展。
-    let mut last: Option<SnapRect> = None;
-    regions.retain(|r| {
-        if last.is_some_and(|inner| inner.intersect(*r) != Some(inner)) {
-            return false;
-        }
-        last = Some(*r);
-        true
-    });
     regions
 }
 
@@ -574,6 +595,7 @@ fn hit_window(
         initial.push(hit);
         let initial = ordered(initial);
         if initial.first() == Some(&hit) {
+            regions.push(hit);
             publish(initial);
         }
     }
@@ -583,6 +605,7 @@ fn hit_window(
             .unwrap_or_default()
     });
     snapshot.hits(at, &mut regions);
+    snapshot.accept_explorer_hit(session, window, at, &regions);
     if snapshot.rects.is_empty() && controls.is_some() {
         accessible_hit(hwnd, at, window, &mut regions);
     }
@@ -647,6 +670,20 @@ mod tests {
     }
 
     #[test]
+    fn crossed_controls_remain_reachable_without_duplicate_steps() {
+        let viewport = rect(290, 206, 624, 432);
+        let text = rect(826, 408, 80, 19);
+        let rail = rect(897, 206, 17, 415);
+        assert_eq!(
+            ordered(vec![rail, text, viewport, rail]),
+            [text, rail, viewport]
+        );
+        let title = rect(130, 72, 784, 38);
+        let tab = rect(417, 70, 497, 35);
+        assert_eq!(ordered(vec![title, tab]), [tab, title]);
+    }
+
+    #[test]
     fn nested_controls_and_siblings_without_parent_bounds() {
         let window = rect(0, 0, 800, 600);
         let panel = rect(100, 100, 650, 400);
@@ -686,6 +723,28 @@ mod tests {
         assert!(!snapshot.wait_for_document(start, &[rect(0, 0, 900, 640)]));
         snapshot.refresh_at = None;
         assert!(!snapshot.wait_for_document(start, &[page, outer]));
+    }
+
+    #[test]
+    fn explorer_retries_a_container_but_not_a_header() {
+        let start = Instant::now();
+        let outer = rect(0, 0, 800, 640);
+        let mut s = Snapshot {
+            key: Some((start, HWND::default(), outer)),
+            explorer: true,
+            refresh_at: Some(start),
+            ..Default::default()
+        };
+        let parent = rect(0, 100, 800, 540);
+        s.accept_explorer_hit(start, outer, [280, 150], &[parent, outer]);
+        assert!(s.wait_for_document(start, &[parent, outer]));
+        s.accept_explorer_hit(
+            start,
+            outer,
+            [280, 150],
+            &[rect(240, 137, 270, 25), parent, outer],
+        );
+        assert!(s.refresh_at.is_none());
     }
 
     #[test]

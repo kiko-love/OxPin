@@ -10,13 +10,18 @@ publish.workspace = true
 offscreen = ["gpui-kit/test-support"]
 
 [dependencies]
+oxpin-ai = { path = "../oxpin-ai" }
+serde_json = "1"
+oxpin-output = { path = "../oxpin-output" }
+arboard = "3"
+dirs = "7"
 async-channel = "2.5.0"
 raw-window-handle = "0.6.2"
 gpui-kit = "=1.2.0"
 image = { version = "0.25", default-features = false }
 oxpin-ocr = { path = "../oxpin-ocr" }
-oxpin-annotate = { version = "0.2.0", path = "../oxpin-annotate" }
-oxpin-capture = { version = "0.2.0", path = "../oxpin-capture" }
-oxpin-config = { version = "0.2.0", path = "../oxpin-config" }
+oxpin-annotate = { version = "0.5.0", path = "../oxpin-annotate" }
+oxpin-capture = { version = "0.5.0", path = "../oxpin-capture" }
+oxpin-config = { version = "0.5.0", path = "../oxpin-config" }
 
 oxpin-system = { path = "../oxpin-system" }
