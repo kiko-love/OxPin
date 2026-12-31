@@ -60,6 +60,20 @@ partial class DesktopLab {
         }
         return image;
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool ShowWindowAsync(IntPtr window, int cmd);
+    // The hidden process startup flag also hides the initial --settings window.
+    static void ShowSettings() {
+        EnumWindows(delegate(IntPtr hwnd,IntPtr unused) {
+            Rect r;
+            if(IsApp(hwnd) && GetWindowRect(hwnd,out r) && Math.Abs(r.R-r.L-906)<26 && Math.Abs(r.B-r.T-634)<26) {
+                ShowWindowAsync(hwnd,5);
+                return false;
+            }
+            return true;
+        },IntPtr.Zero);
+        Thread.Sleep(480);
+    }
     static void Shot(string id) {
         Thread.Sleep(550);
         if(!IsApp(GetForegroundWindow()))throw new Exception("Missing foreground window: "+id);
@@ -82,7 +96,7 @@ partial class DesktopLab {
             form.Controls.Add(canvas);canvas.BringToFront();canvas.Refresh();
         });
         try {
-            StudioFocus(true);SetCursorPos(sw-45,sh-110);Shot("settings");
+            ShowSettings();StudioFocus(true);SetCursorPos(sw-45,sh-110);Shot("settings");
             Key(18,false);Tap(115);Key(18,true);Thread.Sleep(600);
             BeginCapture();Shot("selection");
             Tap(69);Thread.Sleep(3800);Shot("ocr");
