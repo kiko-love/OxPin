@@ -1,7 +1,7 @@
 # Run with Windows PowerShell inside the disposable guest. Parse the exported file independently.
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:LAB_RUNNER -ne 'github-hosted' -or
-    $env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:GITHUB_REF -ne 'refs/heads/bench/desktop-v030') {
+    $env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:GITHUB_REF -ne 'refs/heads/bench/desktop-v050') {
     throw 'Requires the hosted guest'
 }
 Add-Type -AssemblyName System.Runtime.WindowsRuntime

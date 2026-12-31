@@ -291,6 +291,13 @@ impl OverlayWindow {
         }
     }
 
+    fn retire(&self, w: &mut Window) {
+        if let Some(id) = crate::native_id(w) {
+            oxpin_system::floating::retire(id);
+        }
+        w.remove_window()
+    }
+
     fn on_key(&mut self, key: &Keystroke, w: &mut Window, cx: &mut Context<Self>) {
         if self.ocr.is_some() {
             match (key.key.as_str(), key.modifiers.control) {
@@ -330,7 +337,7 @@ impl OverlayWindow {
         }
         match (key.key.as_str(), key.modifiers.control) {
             ("escape", _) if self.edit.picking => self.context_back(w, cx),
-            ("escape", _) => w.remove_window(),
+            ("escape", _) => self.retire(w),
             ("enter", _) | ("s", true) => self.finish(FinishAction::Save, w),
             ("q", false) => self.read_code(w, cx),
             ("j", false) => self.long(key.modifiers.shift, w, cx),
@@ -577,15 +584,6 @@ impl Render for OverlayWindow {
         let viewport = window.viewport_size();
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
         if let Some(timing) = self.first.take() {
-            // Cold WinML initialization can contend with D3D setup even on a
-            // worker. Submit the interactive frame before scheduling the load.
-            if self.quick_text {
-                window.on_next_frame(|_, cx| {
-                    cx.background_executor()
-                        .spawn(async { oxpin_ocr::preload() })
-                        .detach();
-                });
-            }
             if self.metrics.is_some() {
                 let first = timing.start.elapsed().as_micros();
                 window.on_next_frame(move |_, _| {

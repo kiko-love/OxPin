@@ -1,7 +1,7 @@
 name: Desktop regression suite
 on:
   push:
-    branches: [bench/desktop-v030]
+    branches: [bench/desktop-v050]
     paths: ['.github/workflows/validation-lab.yml', 'crates/**', 'Cargo.*']
 # The desktop-build workflow builds and verifies the portable package.
 permissions:

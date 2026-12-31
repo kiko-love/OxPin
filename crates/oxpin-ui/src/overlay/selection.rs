@@ -166,6 +166,7 @@ pub(super) struct Picker {
     pub requested: Option<[i32; 2]>,
     regions: Vec<SnapRect>,
     level: usize,
+    manual: bool,
     pub window_only: bool,
     scroll: f32,
 }
@@ -183,6 +184,26 @@ impl Picker {
         !self.window_only && self.regions.len() > 1
     }
 
+    // Prefer a compact clickable tile to its inset text label. Keep both
+    // candidates so scrolling inward still reaches individual glyph bounds.
+    fn preferred(regions: &[SnapRect]) -> usize {
+        let [label, tile, _, ..] = regions else {
+            return 0;
+        };
+        let pad = tile.h - label.h;
+        usize::from(
+            (12..=54).contains(&label.h)
+                && label.w >= label.h
+                && tile.w >= label.w + 6
+                && tile.w <= tile.h * 9
+                && (4..=label.h).contains(&pad)
+                && (tile.y + tile.h / 2 - label.y - label.h / 2).abs() <= 2
+                && label.x > tile.x
+                && label.x + label.w < tile.x + tile.w
+                && label.y >= tile.y
+                && label.y + label.h <= tile.y + tile.h,
+        )
+    }
     pub fn update(&mut self, at: [i32; 2], regions: Vec<SnapRect>) -> bool {
         // A stale ancestor can cover the new pointer and still replace a better
         // current hit. Only publish results for the exact requested position.
@@ -193,11 +214,12 @@ impl Picker {
             return false;
         }
         // 迟到的网页控件和同一父容器里的指针微移不应撤销手动滚轮选择。
-        self.level = self
+        let chosen = self
             .current()
-            .filter(|_| self.level > 0)
-            .and_then(|current| regions.iter().position(|r| *r == current))
-            .unwrap_or(0);
+            .filter(|_| self.manual)
+            .and_then(|current| regions.iter().position(|r| *r == current));
+        self.manual = chosen.is_some();
+        self.level = chosen.unwrap_or_else(|| Self::preferred(&regions));
         self.regions = regions;
         self.scroll = 0.;
         true
@@ -221,6 +243,7 @@ impl Picker {
             self.level.saturating_sub(1)
         };
         self.scroll = 0.;
+        self.manual = true;
         self.level != old
     }
 }
@@ -308,6 +331,35 @@ impl SelRect {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn inset_label_prefers_button_and_keeps_manual_choice() {
+        let a = super::SnapRect {
+            x: 10,
+            y: 4,
+            w: 57,
+            h: 16,
+        };
+        let b = super::SnapRect {
+            x: 0,
+            y: 0,
+            w: 90,
+            h: 24,
+        };
+        let outer = super::SnapRect {
+            w: 900,
+            h: 360,
+            ..b
+        };
+        let mut p = super::Picker {
+            requested: Some([44, 10]),
+            ..Default::default()
+        };
+        p.update([44, 10], vec![a, b, outer]);
+        assert_eq!(p.current(), Some(b));
+        assert!(p.step(-1.));
+        p.update([44, 10], vec![a, b, super::SnapRect { h: 480, ..outer }]);
+        assert_eq!(p.current(), Some(a));
+    }
     #[test]
     fn closed_control_needs_four_intact_sides() {
         let mut raw = vec![255u8; 80 * 50 * 4];

@@ -19,6 +19,24 @@ pub fn bounds(id: isize) -> Option<[i32; 4]> {
     unsafe { GetWindowRect(h, &mut r).ok()? };
     Some([r.left, r.top, r.right - r.left, r.bottom - r.top])
 }
+/// Retire a capture surface on button release without requesting foreground
+/// activation or moving any other window in the z-order.
+pub fn retire(id: isize) {
+    if let Some(h) = owned(id) {
+        // SAFETY: h belongs to this process, and no pointers are retained.
+        unsafe {
+            let _ = SetWindowPos(
+                h,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW,
+            );
+        }
+    }
+}
 pub fn show(id: isize, visible: bool) {
     if let Some(h) = owned(id) {
         // SAFETY: no pointers are persisted. Do not activate pins on restore.

@@ -2,7 +2,7 @@
 param([string]$Suite)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:LAB_RUNNER -ne 'github-hosted' -or
-    $env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:GITHUB_REF -ne 'refs/heads/bench/desktop-v030' -or
+    $env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:GITHUB_REF -ne 'refs/heads/bench/desktop-v050' -or
     ![Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) {
     throw 'This lab requires its own GitHub-hosted interactive Windows runner'
 }

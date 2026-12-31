@@ -1,7 +1,7 @@
 name: Mixed text recognition
 on:
   push:
-    branches: [bench/desktop-v030]
+    branches: [bench/desktop-v050]
     paths:
       - '.github/workflows/recognition-lab.yml'
       - 'scripts/Get-OcrModel.ps1'

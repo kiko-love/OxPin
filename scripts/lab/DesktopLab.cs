@@ -206,7 +206,7 @@ partial class DesktopLab {
     }
     [STAThread] static int Main(string[] args) {
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" || Environment.GetEnvironmentVariable("LAB_RUNNER")!="github-hosted" ||
-           Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="kiko-love/OxPin" || Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/bench/desktop-v030" ||
+           Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")!="kiko-love/OxPin" || Environment.GetEnvironmentVariable("GITHUB_REF")!="refs/heads/bench/desktop-v050" ||
            !Environment.UserInteractive || Process.GetCurrentProcess().SessionId==0) return 90;
         SetProcessDPIAware();
         sw=Screen.PrimaryScreen.Bounds.Width;sh=Screen.PrimaryScreen.Bounds.Height;

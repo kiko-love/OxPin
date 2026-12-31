@@ -549,10 +549,7 @@ impl OverlayWindow {
         } else {
             // The right button is already up. Retire the visible surface
             // before GPUI releases the textures and the next window is prepared.
-            if let Some(id) = crate::native_id(w) {
-                oxpin_system::floating::show(id, false);
-            }
-            w.remove_window()
+            self.retire(w)
         }
         cx.notify()
     }

@@ -1,8 +1,8 @@
 name: Desktop lab build
 on:
   push:
-    branches: [bench/desktop-v030]
-    paths: ['scripts/acceptance/**', '.github/workflows/acceptance-lab.yml', 'scripts/lab/**', 'crates/**', 'Cargo.*', '.github/workflows/desktop-build.yml']
+    branches: [bench/desktop-v050]
+    paths: ['scripts/soak/**', '.github/workflows/window-soak.yml', 'scripts/acceptance/**', '.github/workflows/acceptance-lab.yml', 'scripts/lab/**', 'crates/**', 'Cargo.*', '.github/workflows/desktop-build.yml']
 permissions:
   contents: read
   actions: read
@@ -65,6 +65,9 @@ jobs:
         env:
           LAB_RUNNER: ${{ runner.environment }}
         run: ./scripts/lab/Run.ps1 -App Probes
+  repeat:
+    needs: build
+    uses: ./.github/workflows/window-soak.yml
   acceptance:
     needs: build
     uses: ./.github/workflows/acceptance-lab.yml

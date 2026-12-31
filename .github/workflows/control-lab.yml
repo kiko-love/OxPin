@@ -1,7 +1,7 @@
 name: Cold control response
 on:
   push:
-    branches: [bench/desktop-v030]
+    branches: [bench/desktop-v050]
     paths: ['.github/workflows/control-lab.yml', 'crates/oxpin-system/src/uia*', 'crates/oxpin-system/src/uia/**']
 permissions:
   contents: read
