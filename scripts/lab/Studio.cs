@@ -151,12 +151,15 @@ partial class DesktopLab {
             }
             var old=card.Image;card.Image=img;card.Refresh();old.Dispose();
         });
-        Clipboard.SetText("unmodified");
+        // The clipboard owner must keep servicing WM_DESTROYCLIPBOARD. The
+        // STA driver blocks while measuring input. Use the pumping form thread.
+        form.Invoke((Action)delegate{Clipboard.SetText("unmodified");});
         SelectArea();Tap(81);Thread.Sleep(800);Snapshot("qr");
         if(Clipboard.GetText()!="unmodified")throw new Exception("Unrequested copy");
         Key(17,false);Tap(13);Key(17,true);
-        Thread.Sleep(270);
-        if(Clipboard.GetText()!="https://example.invalid/00123")throw new Exception("QR mismatch");
+        var copied=Stopwatch.StartNew();
+        while(Overlay()&&copied.ElapsedMilliseconds<2000){Application.DoEvents();Thread.Sleep(10);}
+        if(Overlay()||Clipboard.GetText()!="https://example.invalid/00123")throw new Exception("QR mismatch");
         Console.WriteLine("QR explicit copy verified");
     }
     static int Studio(){

@@ -106,11 +106,14 @@ impl RegionDetector {
                 let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
                 let automation = com.then(Controls::new).flatten();
                 if let Some(controls) = &automation {
-                    // Pay UIA's initial service connection cost on this MTA
-                    // before a gesture. No properties, children, hit testing or
-                    // other applications are queried during this handshake.
-                    // SAFETY: the interface and temporary root stay on this MTA.
-                    drop(unsafe { controls.automation.GetRootElement() });
+                    // Initialize the same cache shape used for the first hit.
+                    // Query only the desktop root. No subtree or window text.
+                    // SAFETY: all references and the temporary root stay on this MTA.
+                    drop(unsafe {
+                        controls
+                            .automation
+                            .GetRootElementBuildCache(&controls.point_cache)
+                    });
                 }
                 let metrics = std::env::var_os("OXPIN_METRICS").is_some();
                 let mut snapshot = Snapshot::default();

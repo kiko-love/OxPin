@@ -206,6 +206,12 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                 config.read().unwrap_or_else(|p| p.into_inner()).appearance,
                 cx,
             );
+            // Pay DirectWrite fallback initialization before the first live
+            // overlay. No input, desktop pixels or screenshot cache involved.
+            cx.text_system().prewarm_fonts(&[
+                gpui_kit::font("Microsoft YaHei UI"),
+                gpui_kit::font("Segoe UI"),
+            ]);
             let deps = Rc::new(deps);
             monitor_settings(cx, config.clone(), deps.clone(), channels.events.clone());
             let mut settings: Option<AnyWindowHandle> = None;
