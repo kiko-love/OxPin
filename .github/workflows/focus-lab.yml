@@ -1,0 +1,50 @@
+name: Result panel diagnostics
+on:
+  push:
+    branches: [bench/desktop-v030]
+    paths: ['scripts/focus/**', '.github/workflows/focus-lab.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify release artifacts against immutable source revisions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Get-TestBuild([string]$Version,[string]$Run,[string]$Hash){
+            $head=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$Run" --jq .head_sha
+            if ($LASTEXITCODE -or $head -ne $Hash){ throw 'Unexpected revision' }
+            for ($i=0;$i -lt 40;$i++) {
+              $names=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$Run/artifacts" --jq '.artifacts[].name'
+              if ($names -contains 'release') { break }
+              Start-Sleep -Seconds 22
+            }
+            gh run download $Run -n release -D "build/$Version"
+            if ($LASTEXITCODE -or (Get-Content "build/$Version/commit.txt") -ne $Hash) { throw 'Build verification failed' }
+          }
+          Get-TestBuild new 52921761190 344d97c4d0bfd3409e2c3d779a7e8ea8733b8a93
+      - name: Result panel keyboard dispatch and native PDF parsing
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: |
+          $env:LAB_EXPORT=Join-Path $env:RUNNER_TEMP 'export'
+          $folder=Join-Path $env:APPDATA 'OxPin'
+          [void][IO.Directory]::CreateDirectory($folder)
+          [void][IO.Directory]::CreateDirectory($env:LAB_EXPORT)
+          @{saveDir=$env:LAB_EXPORT} | ConvertTo-Json | Set-Content (Join-Path $folder 'config.json') -Encoding utf8NoBOM
+          $d=$env:RUNNER_TEMP
+          $wpf = "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\WPF";& "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:exe /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/reference:$wpf\UIAutomationClient.dll" "/reference:$wpf\UIAutomationTypes.dll" "/reference:$wpf\WindowsBase.dll" "/out:$d/check.exe" scripts\lab\Studio.cs scripts\lab\Quick.cs scripts\lab\DesktopLab.cs scripts\lab\Scenes.cs scripts\focus\Focus.cs /main:FocusProbe
+          if ($LASTEXITCODE) { throw 'Probe compile' }
+          $app=Start-Process -FilePath (Resolve-Path build/new/oxpin.exe) -WindowStyle Hidden -PassThru
+          Start-Sleep -Seconds 5
+          & "$d/check.exe"
+          $fails=$LASTEXITCODE
+          & "$env:WinDir\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -File scripts/lab/VerifyPdf.ps1
+          if($fails -or $LASTEXITCODE){throw "Failures $fails / PDF $LASTEXITCODE"}
