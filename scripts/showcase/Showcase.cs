@@ -33,8 +33,17 @@ partial class DesktopLab {
             using(var b=new SolidBrush(Color.FromArgb(65,Color.White))){
                 g.FillEllipse(b,-150,-440,1040,810);g.FillEllipse(b,420,232,975,520);
             }
-            using(var icon=Icon.ExtractAssociatedIcon(Path.GetFullPath(@"lab\OxPin\oxpin.exe")))
-            using(var mark=icon.ToBitmap())g.DrawImage(mark,396,39,55,55);
+            using(var path=new GraphicsPath()){
+                path.AddArc(396,39,26,26,180,90);path.AddArc(425,39,26,26,270,90);
+                path.AddArc(425,68,26,26,0,90);path.AddArc(396,68,26,26,90,90);path.CloseFigure();
+                using(var fill=new LinearGradientBrush(new Rectangle(396,39,55,55),Hue("FFAB3E"),Hue("FF710F"),60))g.FillPath(fill,path);
+            }
+            using(var p=new Pen(Color.White,3.4f)){
+                p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;p.LineJoin=LineJoin.Round;
+                foreach(int x in new[]{-1,1})foreach(int y in new[]{-1,1})
+                    g.DrawLines(p,new[]{new Point(424+x*15,67+y*7),new Point(424+x*15,67+y*13),new Point(424+x*8,67+y*13)});
+                g.DrawLine(p,412,67,436,67);
+            }
             Caption(g,"OxPin",459,26,55,"#292134",true);
             var area=new Rectangle(95,140,834,326);
             g.SetClip(area);
@@ -83,8 +92,8 @@ partial class DesktopLab {
             }
             g.FillPolygon(Brushes.Ivory,new[]{new Point(645,376),new Point(645,401),new Point(634,401)});
             g.FillPolygon(Brushes.SeaShell,new[]{new Point(650,381),new Point(650,401),new Point(660,401)});
-            using(var f=new Font("Georgia",55,FontStyle.Regular,GraphicsUnit.Pixel))
-                g.DrawString("Northbound",f,Brushes.FloralWhite,136,333);
+            using(var f=new Font("Georgia",50,FontStyle.Regular,GraphicsUnit.Pixel))
+                g.DrawString("Northbound",f,Brushes.FloralWhite,136,340);
             Caption(g,"L O F O T E N     /     N O R W A Y",145,408,13,"#FFE3C7",true);
             g.ResetClip();
         }
@@ -98,11 +107,11 @@ partial class DesktopLab {
             g.FillRectangle(Brushes.White,52,106,497,286);
             Wash(g,new Rectangle(52,106,497,67),"20496D","237879",0);
             Caption(g,"Boarding pass",76,120,25,"#FFFFFF",true);
-            Caption(g,"Oslo  to  Bergen",75,190,29,"#142B49",true);
-            Caption(g,"Friday, 16 July",77,243,21,"#395271");
+            Caption(g,"Oslo to Bergen",75,190,29,"#142B49",true);
+            Caption(g,"Friday 16 July",77,243,21,"#395271");
             using(var p=new Pen(Hue("C9D8E7"))){p.DashStyle=DashStyle.Dash;g.DrawLine(p,68,297,532,297);}
-            Caption(g,"Flight  SK 285",76,323,22,"#152E47",true);
-            Caption(g,"Gate  B12",390,323,22,"#152E47",true);
+            Caption(g,"Flight SK285",76,304,22,"#152E47",true);
+            Caption(g,"Gate B12",76,345,22,"#152E47",true);
         }
         return image;
     }
@@ -139,9 +148,9 @@ partial class DesktopLab {
             Key(18,false);Tap(115);Key(18,true);Thread.Sleep(600);
             Desk(Cover());FromDesk(95,140,834,326);SaveScene("hero",0,0,1024,580);Escape();
             Desk(Ticket());FromDesk(52,106,497,286);Tap(69);Thread.Sleep(3800);
-            SaveScene("ocr",0,20,1024,545);Escape();Escape();
+            SaveScene("ocr",0,55,1024,390);Escape();Escape();
             Desk(Report());BeginCapture();Tap(79);Thread.Sleep(1150);StudioFocus(true);
-            SaveScene("export",89,64,846,585);Escape();
+            SaveScene("export",89,64,846,585);Tap(50);SaveScene("jpeg",89,64,846,585);Escape();
             ToDesk();OpenAssistant(76);SaveScene("text");
             Tap(50);SaveScene("table");Tap(53);SaveScene("actions");Tap(55);SaveScene("custom");Escape();
             if(style=="light"){
