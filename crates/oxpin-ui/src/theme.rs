@@ -2,7 +2,7 @@ use gpui_kit::{
     App, Context, Div, Hsla, ParentElement, Styled, Window,
     assets::IconName as Glyph,
     component::{
-        ActiveTheme, Icon, Sizable, StyledExt, Theme, ThemeMode, TitleBar,
+        ActiveTheme, Icon, Selectable, Sizable, StyledExt, Theme, ThemeMode, TitleBar,
         button::{Button, ButtonVariants},
         h_flex,
     },
@@ -106,6 +106,20 @@ pub fn badge(label: impl Into<gpui_kit::SharedString>, cx: &App) -> Div {
         .bg(cx.theme().sidebar_accent)
         .text_color(cx.theme().sidebar_accent_foreground)
         .child(label.into())
+}
+
+pub fn choice(button: Button, active: bool, cx: &App) -> Button {
+    let button = button.selected(active).aria_selected(active);
+    if active {
+        button
+            .ghost()
+            .border_1()
+            .border_color(cx.theme().primary)
+            .bg(cx.theme().sidebar_accent)
+            .text_color(cx.theme().sidebar_accent_foreground)
+    } else {
+        button.outline()
+    }
 }
 
 /// Show the actual preview scale. The middle control restores fit-to-window.

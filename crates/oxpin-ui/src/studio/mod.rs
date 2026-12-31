@@ -310,7 +310,7 @@ impl Render for Studio {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (width, height) = self.doc.size();
-        let vw = (f32::from(w.viewport_size().width) - 314.).max(180.);
+        let vw = (f32::from(w.viewport_size().width) - 292.).max(180.);
         let vh = (f32::from(w.viewport_size().height) - 168.).max(120.);
         let scale = (vw / width as f32)
             .min(vh / height as f32)
@@ -355,10 +355,7 @@ impl Render for Studio {
                 theme.muted_foreground
             };
             side = side.child(
-                Button::new(id)
-                    .outline()
-                    .selected(active)
-                    .aria_selected(active)
+                theme::choice(Button::new(id), active, cx)
                     .accessibility_label(title)
                     .h(px(42.))
                     .w_full()
@@ -398,7 +395,7 @@ impl Render for Studio {
                     div()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child("保留原始像素，适合文字、图表和界面截图。"),
+                        .child("保留原始像素，适合文字和图表。"),
                 )
             }
             Format::Jpeg(q) => {
@@ -453,6 +450,7 @@ impl Render for Studio {
                 canvas = canvas.child(
                     div()
                         .absolute()
+                        .left_0()
                         .top(px(y as f32 * scale))
                         .w_full()
                         .h(px(2.))

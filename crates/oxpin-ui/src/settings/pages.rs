@@ -351,7 +351,10 @@ impl SettingsWindow {
                         .into_iter()
                         .map(|(mode, icon, label)| {
                             let dark = match mode {
-                                Appearance::System => cx.theme().is_dark(),
+                                Appearance::System => {
+                                    gpui_kit::component::ThemeMode::from(cx.window_appearance())
+                                        .is_dark()
+                                }
                                 Appearance::Dark => true,
                                 Appearance::Light => false,
                             };
@@ -369,10 +372,7 @@ impl SettingsWindow {
                                     div().w_full().h(px(5.)).bg(cx.theme().primary).rounded_sm(),
                                 ))
                                 .child(div().flex_1().h_full().bg(canvas).rounded_sm());
-                            Button::new(label)
-                                .outline()
-                                .selected(mode == active)
-                                .aria_selected(mode == active)
+                            theme::choice(Button::new(label), mode == active, cx)
                                 .accessibility_label(label)
                                 .flex_1()
                                 .min_w_0()

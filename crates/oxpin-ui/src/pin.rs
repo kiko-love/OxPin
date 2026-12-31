@@ -648,6 +648,15 @@ impl Render for Pin {
                     p.action(key, w, cx)
                 }
             }));
+        if self.hover && !self.pass && !self.selected {
+            root = root.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .border_1()
+                    .border_color(rgba(0x65799180)),
+            );
+        }
         if self.selected {
             root = root.child(
                 div()

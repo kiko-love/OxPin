@@ -177,6 +177,7 @@ impl Desk {
         let mut pane = div()
             .id("selection-image")
             .relative()
+            .overflow_hidden()
             .flex_none()
             .w(px(width))
             .h(px(height))
@@ -214,6 +215,7 @@ impl Desk {
                     pane = pane.child(
                         div()
                             .absolute()
+                            .top_0()
                             .left(px(c.area.x as f32 * scale))
                             .w(px(1.))
                             .h_full()
@@ -437,6 +439,7 @@ impl Desk {
             Page::Table => {
                 let rows = &self.table.rows;
                 let cols = rows.first().map_or(0, Vec::len);
+                let cell_width = (348. / cols.max(1) as f32).floor().max(106.);
                 let mut grid = v_flex().gap_px();
                 for (i, row) in rows.iter().enumerate() {
                     let mut line = h_flex().gap_px();
@@ -452,7 +455,7 @@ impl Desk {
                                 .px_2()
                                 .py_1()
                                 .flex_none()
-                                .w(px((cell.span * 106 - 1) as f32))
+                                .w(px(cell.span as f32 * cell_width - 1.))
                                 .text_sm()
                                 .truncate()
                                 .cursor_pointer()

@@ -141,7 +141,7 @@ impl OverlayWindow {
             .p_3()
             .gap_3()
             .rounded_lg()
-            .shadow_md()
+            .shadow_sm()
             .child(
                 h_flex()
                     .gap_2()

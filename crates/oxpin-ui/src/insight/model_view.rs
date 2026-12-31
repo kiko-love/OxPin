@@ -514,7 +514,7 @@ impl Desk {
         panel
             .child(self.hint(
                 if a.rendered.is_some() {
-                    "点译文可编辑，按住空格查看原图。"
+                    "在左图点选文字，可只重译选中的段落。"
                 } else {
                     "点选文字段落，未选择时翻译全部。"
                 },
@@ -598,9 +598,11 @@ impl Desk {
         let a = &self.ai;
         let b = |id, text| self.button(id, text, cx);
         let t = cx.theme();
-        let mut list = h_flex().flex_wrap().items_start().gap_2();
+        let mut list = h_flex().flex_wrap().items_start().gap(px(6.));
         for (i, act) in a.book.actions.iter().chain(&a.suggestions).enumerate() {
             let active = a.picked_action.as_ref() == Some(act);
+            let compact = !a.book.actions.is_empty();
+            let suggestion = i >= a.book.actions.len();
             if i == 0 || i == a.book.actions.len() {
                 let section = if i < a.book.actions.len() {
                     "我的动作"
@@ -631,17 +633,14 @@ impl Desk {
             };
             let action = act.clone();
             list = list.child(
-                Button::new(("run", i))
-                    .outline()
+                theme::choice(Button::new(("run", i)), active, cx)
                     .small()
                     .justify_start()
-                    .w(relative(0.48))
-                    .h(px(38.))
+                    .w(relative(if compact && suggestion { 0.32 } else { 0.49 }))
+                    .h(px(if compact { 32. } else { 38. }))
                     .overflow_hidden()
-                    .tooltip(label.clone())
+                    .when(act.name.chars().count() > 6, |b| b.tooltip(label.clone()))
                     .accessibility_label(label)
-                    .selected(active)
-                    .aria_selected(active)
                     .child(
                         h_flex()
                             .w_full()

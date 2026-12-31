@@ -412,7 +412,7 @@ impl Render for Tools {
             .border_1()
             .border_color(border)
             .rounded_xl()
-            .shadow_md()
+            .shadow_sm()
             .child(bar)
     }
 }

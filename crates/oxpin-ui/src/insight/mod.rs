@@ -304,37 +304,47 @@ impl Desk {
         if self.unavailable(id) && matches!(id, "merge" | "split" | "row" | "column" | "apply") {
             return;
         }
-        if matches!(id, "translate" | "chat" | "models" | "actions") {
+        let page = match id {
+            "words" => Some(Page::Text),
+            "table" => Some(Page::Table),
+            "privacy" => Some(Page::Privacy),
+            "translate" => Some(Page::Translate),
+            "chat" => Some(Page::Chat),
+            "models" => Some(Page::Models),
+            "actions" => Some(Page::Actions),
+            _ => None,
+        };
+        if let Some(page) = page {
             if self.ai.job.is_some() {
                 return;
             }
-            self.page = match id {
-                "translate" => Page::Translate,
-                "chat" => Page::Chat,
-                "models" => Page::Models,
-                _ => Page::Actions,
-            };
-            // Switching tabs must preserve unsaved fields in this window.
+            // Keep drafts in their fields. Only reset transient canvas state.
+            self.page = page;
             self.hover = None;
+            self.start = None;
+            self.ai.compare = false;
+            if !self.busy && self.ai.problem.is_none() {
+                self.status = match page {
+                    Page::Models => "模型配置保存在本机".into(),
+                    Page::Actions => "动作仅在你选择并确认后运行".into(),
+                    Page::Table => "悬停单元格可对照原图".into(),
+                    Page::Privacy => "分享前请核对遮盖范围".into(),
+                    Page::Translate if self.ai.rendered.is_some() => {
+                        "按住空格查看原图，Ctrl+C 复制译图".into()
+                    }
+                    _ => format!(
+                        "已定位 {} 个文字块   ·   {} 处隐私候选",
+                        self.blocks.len(),
+                        self.risks.len()
+                    ),
+                };
+            }
             w.focus(&self.focus, cx);
             cx.notify();
             return;
         }
-        if self.ai.job.is_some() && matches!(id, "words" | "privacy" | "table") {
-            return;
-        }
         let cell = self.cell;
         match id {
-            "words" | "table" | "privacy" => {
-                self.page = match id {
-                    "table" => Page::Table,
-                    "privacy" => Page::Privacy,
-                    _ => Page::Text,
-                };
-                self.hover = None;
-                self.start = None;
-                w.focus(&self.focus, cx);
-            }
             "minus" => self.zoom = (self.zoom / 1.25).max(0.4),
             "plus" => self.zoom = (self.zoom * 1.25).min(8.),
             "fit" => self.zoom = 1.,
