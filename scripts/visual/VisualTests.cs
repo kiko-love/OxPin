@@ -84,6 +84,37 @@ partial class DesktopLab {
         SetCursorPos(20,140); MouseClick(2,4); Thread.Sleep(320);
         SelectArea(); SetCursorPos(sw-45,sh-110);
     }
+    static void CheckCopyButton(Bitmap report) {
+        // Locate the primary button on the selected report, not a fixed x
+        // coordinate. A wrapped or off-screen action fails the hit test.
+        int left=sw,right=0;
+        using(var strip=Grab(0,490,sw,1)){
+            for(int x=sw/2;x<sw;x++){
+                var p=strip.GetPixel(x,0);
+                if(p.R>240 && p.G>115 && p.G<190 && p.B<100) {
+                    left=Math.Min(left,x); right=x;
+                }
+            }
+        }
+        if(right-left<38 || right-left>90)throw new Exception("Missing primary copy button");
+        uint seq=GetClipboardSequenceNumber();
+        SetCursorPos((left+right)/2,490);Thread.Sleep(120);MouseClick(2,4);
+        var timer=Stopwatch.StartNew();
+        while(timer.ElapsedMilliseconds<3500) {
+            using(var result=ReadImage(seq)){
+                if(result!=null) {
+                    using(var expected=report.Clone(new Rectangle(85,115,551,341),PixelFormat.Format32bppArgb)){
+                        if(result.Size!=expected.Size || CountDiff(Pixels(result),Pixels(expected))!=0)
+                            throw new Exception("Toolbar copy changed source pixels");
+                    }
+                    Console.WriteLine("Mouse copy verified: 551x341, 0 changed pixels");
+                    return;
+                }
+            }
+            Thread.Sleep(40);
+        }
+        throw new Exception("Mouse copy timed out");
+    }
     internal static int VisualCases() {
         SetProcessDPIAware(); sw=Screen.PrimaryScreen.Bounds.Width; sh=Screen.PrimaryScreen.Bounds.Height;
         if(sw<960 || sh<690)throw new Exception("Insufficient screen size");
@@ -103,7 +134,11 @@ partial class DesktopLab {
             SetCursorPos(sw-40,sh-100);Shot("appearance");
             Key(18,false);Tap(115);Key(18,true);Thread.Sleep(600);
             BeginCapture();Shot("selection");
-            Tap(69);Thread.Sleep(3800);Shot("ocr");
+            CheckCopyButton(report);
+            BeginCapture();
+            // The fixed-size 100% desktop puts the OCR label just after Undo/Redo.
+            SetCursorPos(541,490);Thread.Sleep(160);MouseClick(2,4);
+            SetCursorPos(sw-40,sh-100);Thread.Sleep(3800);Shot("ocr");
             Tap(27);Thread.Sleep(350);
             if(!Overlay())throw new Exception("OCR did not return to capture");
             Tap(79);Thread.Sleep(1100);StudioFocus(true);Shot("export");Tap(27);
