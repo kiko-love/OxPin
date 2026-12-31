@@ -541,17 +541,11 @@ fn accessible_hit(hwnd: HWND, at: [i32; 2], outer: SnapRect, regions: &mut Vec<S
 }
 
 fn ordered(mut regions: Vec<SnapRect>) -> Vec<SnapRect> {
-    regions.sort_by_key(|r| r.area());
+    // Every rectangle already contains the pointer and is clipped to the
+    // same top-level window. UIA siblings can overlap (scrollbars, headers,
+    // tab strips). Preserve those alternatives for deliberate wheel selection.
+    regions.sort_unstable_by_key(|r| (r.area(), r.y, r.x, r.h, r.w));
     regions.dedup();
-    // 交错窗口形成的局部重叠不属于父子层级，滚轮只向外扩展。
-    let mut last: Option<SnapRect> = None;
-    regions.retain(|r| {
-        if last.is_some_and(|inner| inner.intersect(*r) != Some(inner)) {
-            return false;
-        }
-        last = Some(*r);
-        true
-    });
     regions
 }
 
@@ -673,6 +667,20 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    #[test]
+    fn crossed_controls_remain_reachable_without_duplicate_steps() {
+        let viewport = rect(290, 206, 624, 432);
+        let text = rect(826, 408, 80, 19);
+        let rail = rect(897, 206, 17, 415);
+        assert_eq!(
+            ordered(vec![rail, text, viewport, rail]),
+            [text, rail, viewport]
+        );
+        let title = rect(130, 72, 784, 38);
+        let tab = rect(417, 70, 497, 35);
+        assert_eq!(ordered(vec![title, tab]), [tab, title]);
     }
 
     #[test]

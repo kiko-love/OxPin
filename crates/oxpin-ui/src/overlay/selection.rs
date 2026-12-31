@@ -184,13 +184,42 @@ impl Picker {
         !self.window_only && self.regions.len() > 1
     }
 
+    pub fn position(&self) -> (usize, usize) {
+        (self.level + 1, self.regions.len())
+    }
+
     // Prefer a compact clickable tile to its inset text label. Keep both
     // candidates so scrolling inward still reaches individual glyph bounds.
     fn preferred(regions: &[SnapRect]) -> usize {
         let [label, tile, _, ..] = regions else {
             return 0;
         };
+        // A scroll rail can cover the edge of the row text. Keep its own
+        // thumb and arrow controls selectable before the rail itself.
+        if let Some(index) = regions[..regions.len() - 1].iter().position(|r| {
+            (8..=36).contains(&r.w)
+                && r.h >= r.w * 6
+                && label.w >= r.w * 2
+                && label.h <= r.w * 3
+                && label.x < r.x
+                && label.x + label.w > r.x
+        }) {
+            return index;
+        }
         let pad = tile.h - label.h;
+        // Tiny centered icons embedded in a toolbar button are decoration.
+        // Do not promote off-center icons in a row or next to another action.
+        if (9..=34).contains(&label.w)
+            && (9..=34).contains(&label.h)
+            && tile.w >= label.w + 4
+            && tile.h >= label.h + 4
+            && tile.w <= label.w * 3
+            && tile.h <= label.h * 3
+            && (tile.x + tile.w / 2 - label.x - label.w / 2).abs() <= 2
+            && (tile.y + tile.h / 2 - label.y - label.h / 2).abs() <= 2
+        {
+            return 1;
+        }
         usize::from(
             (12..=54).contains(&label.h)
                 && label.w >= label.h
@@ -331,6 +360,54 @@ impl SelRect {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn covered_text_and_toolbar_icons_keep_both_levels() {
+        use super::{Picker, SnapRect as R};
+        let window = R {
+            x: 0,
+            y: 0,
+            w: 1024,
+            h: 768,
+        };
+        let text = R {
+            x: 826,
+            y: 408,
+            w: 80,
+            h: 19,
+        };
+        let rail = R {
+            x: 897,
+            y: 206,
+            w: 17,
+            h: 415,
+        };
+        assert_eq!(Picker::preferred(&[text, rail, window]), 1);
+        let arrow = R {
+            x: 897,
+            y: 206,
+            w: 17,
+            h: 17,
+        };
+        assert_eq!(Picker::preferred(&[arrow, rail, window]), 0);
+        let icon = R {
+            x: 14,
+            y: 16,
+            w: 16,
+            h: 16,
+        };
+        let button = R {
+            x: 0,
+            y: 0,
+            w: 44,
+            h: 48,
+        };
+        assert_eq!(Picker::preferred(&[icon, button, window]), 1);
+        assert_eq!(
+            Picker::preferred(&[icon, R { w: 280, ..button }, window]),
+            0
+        );
+    }
+
     #[test]
     fn inset_label_prefers_button_and_keeps_manual_choice() {
         let a = super::SnapRect {

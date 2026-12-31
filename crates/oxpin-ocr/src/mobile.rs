@@ -4,7 +4,7 @@
 use image::{GrayImage, imageops};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use windows::{
     AI::MachineLearning::{
         LearningModel, LearningModelBinding, LearningModelDevice, LearningModelDeviceKind,
@@ -22,7 +22,10 @@ const LABEL_HASH: &str = "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06
 const HEIGHT: u32 = 48;
 const MAX_WIDTH: u32 = 1536;
 const MAX_LINES: usize = 6;
-static READER: OnceLock<Option<Reader>> = OnceLock::new();
+static READER: OnceLock<Option<Arc<Reader>>> = OnceLock::new();
+// An OCR request arriving during a transient warmup adopts that same session.
+// The weak reference alone never keeps an unused model resident.
+static STARTING: Mutex<Weak<Reader>> = Mutex::new(Weak::new());
 
 fn model_dir() -> Option<PathBuf> {
     #[cfg(test)]
@@ -356,19 +359,34 @@ fn bands(image: &GrayImage) -> Option<Vec<Band>> {
     Some(output)
 }
 
-fn reader() -> Option<&'static Reader> {
-    READER.get_or_init(|| Reader::load(&model_dir()?)).as_ref()
+fn acquire() -> Option<Arc<Reader>> {
+    let mut slot = STARTING.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(shared) = slot.upgrade() {
+        return Some(shared);
+    }
+    let shared = Arc::new(Reader::load(&model_dir()?)?);
+    *slot = Arc::downgrade(&shared);
+    Some(shared)
 }
 
-/// An opt-in idle warmup evaluates an empty synthetic tensor to initialize
-/// CPU kernels without ever reading a screen or clipboard.
-pub(super) fn prime() {
-    // SAFETY: WinRT is balanced on the current worker.
+fn reader() -> Option<&'static Reader> {
+    READER.get_or_init(acquire).as_deref()
+}
+
+/// Exercise WinML on a synthetic image only. Balanced startup drops the
+/// temporary CPU model once the cold OS libraries and kernels are ready.
+pub(super) fn prime(resident: bool) {
+    if READER.get().is_some() {
+        return;
+    }
+    // SAFETY: WinRT is balanced on this worker.
     if unsafe { super::RoInitialize(super::RO_INIT_MULTITHREADED) }.is_ok() {
         let _guard = super::Apartment;
-        if let Some(reader) = reader() {
-            let _ = reader.line(&GrayImage::new(320, HEIGHT));
+        let Some(temporary) = acquire() else { return };
+        if resident {
+            READER.get_or_init(|| Some(temporary.clone()));
         }
+        let _ = temporary.line(&GrayImage::new(320, HEIGHT));
     }
 }
 pub(super) fn preload() {

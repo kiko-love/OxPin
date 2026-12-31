@@ -198,11 +198,23 @@ impl SettingsWindow {
                                 let _=s.events.try_send(crate::UiEvent::Models);
                             })),cx)
                     }))
-                    .item(Self::item(cx, &["预加载","识字"],|this,cx|{
-                       row("空闲时预加载识字模型","首次识字更快，会额外占用内存。默认按需加载",
-                        Switch::new("preload").checked(this.cfg().idle_ocr).on_change(cx.listener(|this,on:&bool,w,cx|{
-                            this.change(w,cx,|c| c.idle_ocr = *on);
-                        })),cx)
+                    .item(Self::item(cx, &["预加载","识字","OCR"],|this,cx|{
+                        let modes=[Some(false),None,Some(true)];
+                        let current=this.cfg().idle_ocr;
+                        let desc=match current {
+                            None=>"启动后短暂预热，释放未使用的模型",
+                            Some(true)=>"优先首次响应，模型会保留在内存中",
+                            Some(false)=>"首次识字时加载，启动占用更低",
+                        };
+                        let group=ButtonGroup::new("ocr-load").outline()
+                            .children(["按需","均衡","常驻"].into_iter().enumerate().map(|(i,name)|
+                                Button::new(("ocr-level",i)).label(name).selected(modes[i]==current)))
+                            .on_click(cx.listener(move |s,selected:&Vec<usize>,w,cx|{
+                                if let Some(&i)=selected.first() {
+                                    s.change(w,cx,|c|c.idle_ocr=modes[i]);
+                                }
+                            }));
+                        row("识字加速",desc,group,cx)
                     }))
                     .item(Self::item(cx, &["截图延迟", "定时"], |this, cx| {
                         const DELAYS: [u32; 4] = [0, 100, 300, 1000];

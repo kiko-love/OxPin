@@ -163,10 +163,11 @@ fn read_lines(engine: &OcrEngine, image: &GrayImage) -> windows::core::Result<St
     Ok(output.join("\n"))
 }
 
-/// 快捷识字开始时在后台调用，与框选并行。未安装模型时不做下载。
-pub fn prime() {
-    mobile::prime()
+/// 后台用空白样本初始化 Windows ML，不读取桌面或联网。
+pub fn prime(resident: bool) {
+    mobile::prime(resident)
 }
+/// 快捷识字开始时与框选并行。
 pub fn preload() {
     mobile::preload();
 }

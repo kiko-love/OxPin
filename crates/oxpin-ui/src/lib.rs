@@ -151,7 +151,7 @@ fn monitor_settings(
 ) {
     cx.spawn(async move |cx| {
         let start = Instant::now();
-        let mut warmed = false;
+        let mut warmed = None;
         let mut active = false;
         let mut warned = false;
         loop {
@@ -166,11 +166,16 @@ fn monitor_settings(
                 let cfg = config.read().unwrap_or_else(|p| p.into_inner());
                 (cfg.hotkey_exceptions.clone(), cfg.idle_ocr)
             };
-            if idle && !warmed && start.elapsed().as_millis() >= 1500 {
-                warmed = true;
-                cx.background_executor()
-                    .spawn(async { oxpin_ocr::prime() })
-                    .detach();
+            let resident = idle == Some(true);
+            if idle != Some(false)
+                && !warmed.is_some_and(|full| full || !resident)
+                && start.elapsed().as_millis() >= 1800
+            {
+                // Avoid tying up the capture or UI executors during the cold WinML load.
+                warmed = Some(resident);
+                let _ = std::thread::Builder::new()
+                    .name("oxpin-ocr-prepare".into())
+                    .spawn(move || oxpin_ocr::prime(resident));
             }
             if !active && rules.is_empty() {
                 continue;

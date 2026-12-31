@@ -654,6 +654,7 @@ impl Render for OverlayWindow {
             let r = s.rect(scale).clipped(width, height);
             surface = surface.child(outline(r, scale, width, height));
             if self.picker.multiple() {
+                let (level, count) = self.picker.position();
                 let y = if r.y0 > 32. {
                     r.y0 - 30.
                 } else if r.y1 + 32. < height {
@@ -675,7 +676,7 @@ impl Render for OverlayWindow {
                         .text_color(white())
                         .text_size(px(12.))
                         .child(format!(
-                            "{} × {}   ·   滚轮切换范围",
+                            "{} × {}   ·   滚轮 {level}/{count}",
                             (r.width() * scale).round() as u32,
                             (r.height() * scale).round() as u32
                         )),
