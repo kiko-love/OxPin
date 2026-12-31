@@ -1,5 +1,5 @@
 #Requires -Version 7
-param([ValidateSet('translate','actions','privacy','real')][string]$Scenario)
+param([ValidateSet('translate','actions','privacy','real','texture','reference')][string]$Scenario)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:LAB_RUNNER -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:GITHUB_REF -ne 'refs/heads/bench/desktop-v050') {

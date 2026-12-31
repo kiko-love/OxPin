@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [translate, actions, privacy, real]
+        scenario: [translate, actions, privacy, real, texture, reference]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -22,6 +22,10 @@ jobs:
         run: |
           $run=$env:GITHUB_RUN_ID
           $sha=$env:GITHUB_SHA
+          if ('${{ matrix.scenario }}' -eq 'reference') {
+            $run=52939428485
+            $sha='ea6e9852459849b049d3b69585f9ed62a1b2408b'
+          }
           $head=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha
           if ($LASTEXITCODE -or $head -ne $sha){throw 'Unexpected source revision'}
           for($i=0;$i -lt 60;$i++){

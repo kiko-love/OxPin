@@ -78,10 +78,10 @@ if ($App -eq 'Studio') {
 }
 if ($App -eq 'Quick') {
     $tools=@('OxPin')
-    if ($env:LAB_IDLE -eq '1') {
+    if ($env:LAB_IDLE -ne 'auto') {
         $folder = Join-Path $env:APPDATA 'OxPin'
         [void][IO.Directory]::CreateDirectory($folder)
-        '{"idleOcr":true}' | Set-Content (Join-Path $folder 'config.json') -Encoding utf8NoBOM
+        @{idleOcr=($env:LAB_IDLE -eq '1')} | ConvertTo-Json | Set-Content (Join-Path $folder 'config.json') -Encoding utf8NoBOM
     }
 }
 if ($App -in 'Compare','Scenes','Outline') {

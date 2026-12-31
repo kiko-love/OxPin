@@ -32,7 +32,7 @@ jobs:
             if ($LASTEXITCODE -or (Get-Content "build/$Version/commit.txt") -ne $Hash) { throw 'Build verification failed' }
           }
           Get-TestBuild new $env:GITHUB_RUN_ID $env:GITHUB_SHA
-          if ('${{ matrix.suite }}' -eq 'Timing') {Get-TestBuild base 52923734730 03e9f8852ecd79ce45bbe846e96dff519d339a97}
+          if ('${{ matrix.suite }}' -eq 'Timing') {Get-TestBuild base 52939428485 ea6e9852459849b049d3b69585f9ed62a1b2408b}
       - name: Run guest-only tests
         env:
           LAB_RUNNER: ${{ runner.environment }}

@@ -25,12 +25,22 @@ partial class DesktopLab {
     static void Marker(string text){
         form.Invoke((Action)delegate{Clipboard.SetText(text);});
     }
-    static Bitmap DocumentCard(bool personal) {
+    static Color Paper(int x,int y){
+        int grain=(x*7+y*5)%7;
+        double u=(x+0.6*y)/752;
+        double wave=Math.Sin((x+y*0.6)/30);
+        return Color.FromArgb((int)(171+u*69+wave*11)+grain,(int)(212+u*22+wave*6)+grain,
+            (int)(243-u*29-wave*5)+grain);
+    }
+    static Bitmap DocumentCard(bool personal, bool texture=false) {
         var img=new Bitmap(551,341);
+        if(texture){
+            for(int y=0;y<img.Height;y++)for(int x=0;x<img.Width;x++)img.SetPixel(x,y,Paper(x,y));
+        }
         using(var g=Graphics.FromImage(img))
         using(var head=new Font("Segoe UI",29,FontStyle.Bold,GraphicsUnit.Pixel))
         using(var f=new Font("Segoe UI",21,FontStyle.Regular,GraphicsUnit.Pixel)){
-            g.Clear(Color.White);
+            if(!texture)g.Clear(Color.White);
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.DrawString("Quarterly Report",head,Brushes.MidnightBlue,34,48);
             g.DrawString("Team feedback",f,Brushes.DarkSlateGray,34,129);
@@ -47,7 +57,8 @@ partial class DesktopLab {
         var thread=new Thread(Fixture);thread.IsBackground=true;thread.SetApartmentState(ApartmentState.STA);thread.Start();
         if(!shown.WaitOne(8000))return 92;
         name="OxPin";comparison=false;
-        var card=DocumentCard(mode=="privacy");
+        bool textured=mode=="texture" || mode=="reference";
+        var card=DocumentCard(mode=="privacy",textured);
         form.Invoke((Action)delegate{
             var box=new PictureBox{Image=card,Bounds=new Rectangle(85,115,551,341)};
             form.Controls.Add(box);box.BringToFront();box.Refresh();
@@ -120,7 +131,10 @@ partial class DesktopLab {
             if(!real){Tap(27);Thread.Sleep(450);if(Received("translation"))throw new Exception("cancel failed");Ctrl(13);}
             Ctrl(13);Thread.Sleep(real?27500:1700);
             Proof(real?"local-translation":"translated");
-            uint old=GetClipboardSequenceNumber();Tap(80);Thread.Sleep(550);
+            if(textured){Key(32,false);Proof("compare");Key(32,true);Thread.Sleep(250);}
+            uint old=GetClipboardSequenceNumber();
+            if(mode=="texture")Ctrl(67);else Tap(80);
+            Thread.Sleep(550);
             using(var img=ReadImage(old)){
                 if(img==null||img.Width!=551||img.Height!=341)throw new Exception("No translated bitmap");
                 int count=0,outside=0;
@@ -131,6 +145,28 @@ partial class DesktopLab {
                 }
                 Console.WriteLine("TRANSLATION changed={0} outside={1}",count,outside);
                 if(count<120||outside!=0)throw new Exception("Unrelated pixels affected or missing text");
+                if(textured){
+                    // The shorter Chinese heading leaves the second half of
+                    // the original title clear. Compare to the unlettered art.
+                    long residual=0, source=0, flat=0;
+                    int channels=0, clean=0, unchanged=0;
+                    for(int y=49;y<92;y++)for(int x=181;x<270;x++){
+                        Color expected=Paper(x,y), curr=img.GetPixel(x,y), orig=card.GetPixel(x,y);
+                        residual+=Error(curr,expected);
+                        source+=Error(orig,expected);
+                        flat+=Error(Paper(135,68),expected);
+                        channels+=3;
+                        if(orig.ToArgb()==expected.ToArgb()){
+                            clean++;
+                            if(curr.ToArgb()==expected.ToArgb())unchanged++;
+                        }
+                    }
+                    Console.WriteLine("TEXTURE {0} err={1:F3} source={2:F3} flat={3:F3} identical={4}/{5}",
+                        mode,(double)residual/channels,(double)source/channels,(double)flat/channels,unchanged,clean);
+                    if(source<channels*10 || residual>=source)throw new Exception("Missing representative source or translated heading");
+                    if(mode=="texture" && (residual>channels*4 || unchanged*10<clean*8))throw new Exception("Texture damage");
+                    return 0;
+                }
             }
             if(real)return 0;
             Tap(49);Proof("text");Tap(50);Proof("table");Ctrl(13);Thread.Sleep(1700);
@@ -140,4 +176,5 @@ partial class DesktopLab {
             return 0;
         }catch(Exception ex){Console.WriteLine(ex);Proof("problem");return 1;}
     }
+    static int Error(Color a,Color b){return Math.Abs(a.R-b.R)+Math.Abs(a.G-b.G)+Math.Abs(a.B-b.B);}
 }

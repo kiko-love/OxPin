@@ -2,7 +2,7 @@ name: Desktop lab build
 on:
   push:
     branches: [bench/desktop-v050]
-    paths: ['scripts/assistant/**', '.github/workflows/assistant-lab.yml', 'scripts/soak/**', '.github/workflows/window-soak.yml', 'scripts/acceptance/**', '.github/workflows/acceptance-lab.yml', 'scripts/lab/**', 'crates/**', 'Cargo.*', '.github/workflows/desktop-build.yml']
+    paths: ['scripts/concurrency/**', '.github/workflows/concurrency-lab.yml', 'scripts/assistant/**', '.github/workflows/assistant-lab.yml', 'scripts/soak/**', '.github/workflows/window-soak.yml', 'scripts/acceptance/**', '.github/workflows/acceptance-lab.yml', 'scripts/lab/**', 'crates/**', 'Cargo.*', '.github/workflows/desktop-build.yml']
 permissions:
   contents: read
   actions: read
@@ -63,11 +63,15 @@ jobs:
           if (@(Get-ChildItem probes -Filter *.exe).Count -ne 3) { throw 'Missing native probes' }
       - name: Measure native calls on the disposable guest
         env:
+          OXPIN_PROBE_ALL: '1'
           LAB_RUNNER: ${{ runner.environment }}
         run: ./scripts/lab/Run.ps1 -App Probes
   assistant:
     needs: build
     uses: ./.github/workflows/assistant-lab.yml
+  concurrency:
+    needs: build
+    uses: ./.github/workflows/concurrency-lab.yml
   repeat:
     needs: build
     uses: ./.github/workflows/window-soak.yml
@@ -81,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [Studio, Compare, Interactions, Scenes, Quick, Quick2, Quick3, Warm, Warm2, Warm3, Outline, Outline2, Outline3]
+        app: [Studio, Compare, Interactions, Scenes, Quick, Quick2, Quick3, Balanced, Balanced2, Balanced3, Warm, Warm2, Warm3, Outline, Outline2, Outline3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -142,6 +146,7 @@ jobs:
           if ($scenario -eq 'Compare') { $env:LAB_MODES='drag' }
           if ($scenario -eq 'Interactions') { $env:LAB_MODES='actions'; $scenario='Compare' }
           if ($scenario -eq 'Warm') { $env:LAB_IDLE='1'; $scenario='Quick' }
+          if ($scenario -eq 'Balanced') { $env:LAB_IDLE='auto'; $scenario='Quick' }
           ./scripts/lab/Run.ps1 -App $scenario -Rounds 100
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: failure() || matrix.app == 'Studio'
