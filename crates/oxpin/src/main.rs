@@ -17,6 +17,9 @@ static HOTKEY_ID: AtomicU32 = AtomicU32::new(0);
 
 fn main() -> anyhow::Result<()> {
     oxpin_system::initialize_dpi();
+    // X11 serves selection data from its owner until the last Clipboard is dropped.
+    #[cfg(target_os = "linux")]
+    let _clipboard_owner = arboard::Clipboard::new().context("无法连接 X11 剪贴板")?;
     let (mut config, _) = oxpin_config::load_or_default();
     let db_path = dirs::data_local_dir()
         .context("无法定位本地数据目录")?

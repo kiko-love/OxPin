@@ -33,7 +33,13 @@ fn main() {
             build.file("native/linux.c").compile("oxpin_host");
         }
         Ok("macos") => {
-            for name in ["AppKit", "CoreGraphics", "Vision", "Security"] {
+            for name in [
+                "AppKit",
+                "CoreGraphics",
+                "ScreenCaptureKit",
+                "Vision",
+                "Security",
+            ] {
                 println!("cargo:rustc-link-lib=framework={name}");
             }
             build

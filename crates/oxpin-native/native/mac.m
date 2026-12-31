@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <Vision/Vision.h>
+#import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <Security/Security.h>
 #include "host.h"
 
@@ -21,7 +22,29 @@ bool ox_capture(int x,int y,int w,int h,uint8_t *out){
     @autoreleasepool {
         if(!CGPreflightScreenCaptureAccess()&&!CGRequestScreenCaptureAccess())return false;
         int bounds[4]; if(!ox_display(bounds)||x<0||y<0||w>bounds[2]-x||h>bounds[3]-y)return false;
-        CGImageRef image=CGDisplayCreateImage(CGMainDisplayID());
+        // ScreenCaptureKit replies on a system queue. Only wait on the capture
+        // worker, and retain no caller memory in case a callback arrives late.
+        const int width=bounds[2],height=bounds[3];
+        __block id snapshot=nil;
+        dispatch_semaphore_t done=dispatch_semaphore_create(0);
+        [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES
+            completionHandler:^(SCShareableContent *content,NSError *failure){
+                SCDisplay *screen=nil;
+                for(SCDisplay *candidate in content.displays){
+                    if(candidate.displayID==CGMainDisplayID()){screen=candidate;break;}
+                }
+                if(!screen||failure){dispatch_semaphore_signal(done);return;}
+                SCContentFilter *filter=[[SCContentFilter alloc] initWithDisplay:screen excludingWindows:@[]];
+                SCStreamConfiguration *config=[[SCStreamConfiguration alloc] init];
+                config.width=width;config.height=height;config.showsCursor=NO;
+                [SCScreenshotManager captureImageWithFilter:filter configuration:config
+                    completionHandler:^(CGImageRef image,NSError *error){
+                        if(!error && image)snapshot=(__bridge id)image;
+                        dispatch_semaphore_signal(done);
+                    }];
+            }];
+        if(dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC)))return false;
+        CGImageRef image=(__bridge CGImageRef)snapshot;
         if(!image)return false;
         CGColorSpaceRef color=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         CGContextRef ctx=CGBitmapContextCreate(out,w,h,8,w*4,color,kCGImageAlphaPremultipliedFirst|kCGBitmapByteOrder32Little);
@@ -31,7 +54,7 @@ bool ox_capture(int x,int y,int w,int h,uint8_t *out){
             CGContextDrawImage(ctx,CGRectMake(-x,h+y-bounds[3],bounds[2],bounds[3]),image);
             CGContextRelease(ctx);
         }
-        CGImageRelease(image);return ctx!=NULL;
+        return ctx!=NULL;
     }
 }
 bool ox_cursor(int *pt){
@@ -152,7 +175,7 @@ int ox_secret(const char *profile,const char *value,uint8_t *out,int capacity){
             status=SecItemCopyMatching((__bridge CFDictionaryRef)key,&data);
             if(status==errSecSuccess){
                 NSData *v=CFBridgingRelease(data);
-                if(v.length>=capacity)return -1;
+                if(v.length>=(NSUInteger)capacity)return -1;
                 memcpy(out,v.bytes,v.length);return (int)v.length;
             }
         }else status=SecItemDelete((__bridge CFDictionaryRef)key);
