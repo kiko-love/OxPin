@@ -12,6 +12,69 @@ impl SnapRect {
     pub(super) fn contains(self, [x, y]: [i32; 2]) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
     }
+    // Provisional first-frame hit on the frozen image only. Require a closed,
+    // high-contrast boundary with uniform inner and outer rings. Never guess
+    // widths across a gradient, rounded corner, glyph or partial occlusion.
+    pub(super) fn solid_control([x, y]: [i32; 2], pixels: &[u8], size: (u32, u32)) -> Option<Self> {
+        let (w, h) = (size.0 as i32, size.1 as i32);
+        if x < 1
+            || y < 1
+            || x >= w - 1
+            || y >= h - 1
+            || pixels.len() / 4 != size.0 as usize * size.1 as usize
+        {
+            return None;
+        }
+        let color = |u: i32, v: i32| {
+            let i = (v as usize * w as usize + u as usize) * 4;
+            [pixels[i], pixels[i + 1], pixels[i + 2]]
+        };
+        let fill = color(x, y);
+        let seek = |dx: i32, dy: i32, max: i32| -> Option<i32> {
+            for n in 1..=max {
+                let (u, v) = (x + dx * n, y + dy * n);
+                if u < 0 || v < 0 || u >= w || v >= h {
+                    return None;
+                }
+                if color(u, v) != fill {
+                    return Some(n);
+                }
+            }
+            None
+        };
+        let (l, r, t, b) = (
+            x - seek(-1, 0, 512)?,
+            x + seek(1, 0, 512)?,
+            y - seek(0, -1, 160)?,
+            y + seek(0, 1, 160)?,
+        );
+        let rect = Self {
+            x: l + 1,
+            y: t + 1,
+            w: r - l - 1,
+            h: b - t - 1,
+        };
+        if !(24..=512).contains(&rect.w) || !(16..=160).contains(&rect.h) {
+            return None;
+        }
+        let bg = color(l, y);
+        if (0..3).all(|i| bg[i].abs_diff(fill[i]) < 48) {
+            return None;
+        }
+        let horizontal = (l + 1..r).all(|u| {
+            color(u, t) == bg
+                && color(u, b) == bg
+                && color(u, t + 1) == fill
+                && color(u, b - 1) == fill
+        });
+        let vertical = (t + 1..b).all(|v| {
+            color(l, v) == bg
+                && color(r, v) == bg
+                && color(l + 1, v) == fill
+                && color(r - 1, v) == fill
+        });
+        (horizontal && vertical).then_some(rect)
+    }
     /// UIA rounds subpixel bounds outwards. For a flat rectangular control,
     /// trim a single background row/column only when all four edges agree
     /// on both colors. Never alter the source, a parent or a manual selection.
@@ -248,6 +311,18 @@ impl SelRect {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn closed_control_needs_four_intact_sides() {
+        let mut raw = vec![255u8; 80 * 50 * 4];
+        for y in 6..40 {
+            raw[(y * 80 + 10) * 4..(y * 80 + 70) * 4].fill(20);
+        }
+        let hit = super::SnapRect::solid_control([48, 15], &raw, (80, 50)).unwrap();
+        assert_eq!((hit.x, hit.y, hit.w, hit.h), (10, 6, 60, 34));
+        raw[(6 * 80 + 38) * 4] = 88;
+        assert!(super::SnapRect::solid_control([48, 15], &raw, (80, 50)).is_none());
+        assert!(super::SnapRect::solid_control([-7, 15], &raw, (80, 50)).is_none());
+    }
     use super::{Picker, SelRect, SnapRect};
 
     #[test]

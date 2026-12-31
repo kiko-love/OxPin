@@ -1,0 +1,138 @@
+name: Desktop lab build
+on:
+  push:
+    branches: [bench/desktop-v030]
+    paths: ['scripts/lab/**', 'crates/**', 'Cargo.*', '.github/workflows/desktop-build.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build unmodified release profile
+        run: |
+          rustc -Vv
+          cargo build --release --locked -p oxpin
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path lab
+          Copy-Item target/release/oxpin.exe,LICENSE,THIRD-PARTY-NOTICES.txt lab
+          ./scripts/Build-Portable.ps1
+          Copy-Item -LiteralPath target/release/models -Destination lab/models -Recurse
+          $env:GITHUB_SHA | Set-Content lab/commit.txt
+          git archive HEAD --format=zip --output=lab/source.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release
+          path: lab/
+          retention-days: 2
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: portable-test
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Build native probes
+        run: |
+          $artifacts = cargo test --release --locked -p oxpin-capture -p oxpin-system -p oxpin-ui --features offscreen --lib --no-run --message-format json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path probes
+          foreach ($msg in $artifacts) {
+            $build = $msg | ConvertFrom-Json
+            if ($build.executable -and $build.profile.test) {
+              Copy-Item -LiteralPath $build.executable -Destination ("probes/" + $build.target.name + ".exe")
+            }
+          }
+          if (@(Get-ChildItem probes -Filter *.exe).Count -ne 3) { throw 'Missing native probes' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: probes
+          path: probes/
+          retention-days: 2
+          if-no-files-found: error
+  measure:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [Compare, Probes, Scenes, Quick, Quick2, Quick3, Warm, Warm2, Warm3, Outline, Outline2, Outline3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify official portable packages
+        if: matrix.app == 'Compare' || matrix.app == 'Scenes'
+        run: |
+          $packages = @(
+            @{ Name='Snipaste'; Url='https://download.snipaste.com/archives/Snipaste-2.11.3-x64.zip'; Sha='CBF572E18A79C93F9A573BBCCAB2ED8566141759A0C656C768932F0FEDF94189' }
+            @{ Name='PixPin'; Url='https://down.pixpin.cn/PixPin_win_3.7.4.8.zip'; Sha='8B7DC241811CC79013DC0802571FC016B8A151C81A90C7990A3CF2696344A67A' }
+          )
+          foreach ($pkg in $packages) {
+            $file = $pkg.Name + '.zip'
+            Write-Host "Verifying $($pkg.Name)"
+            curl.exe -fsSL --connect-timeout 20 --max-time 240 --retry 5 --retry-all-errors -o $file $pkg.Url
+            if ($LASTEXITCODE -or (Get-FileHash $file).Hash -ne $pkg.Sha) { throw 'Package integrity check failed' }
+            Expand-Archive $file -DestinationPath ("lab/" + $pkg.Name)
+          }
+      - name: Get the pinned lab build from this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $runId = $env:GITHUB_RUN_ID
+          $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
+          if ($LASTEXITCODE -or $head -ne $env:GITHUB_SHA) { throw 'Unexpected build revision' }
+          $isProbe = '${{ matrix.app }}' -eq 'Probes'
+          $artifact = if ($isProbe) { 'probes' } else { 'release' }
+          $out = if ($isProbe) { 'probes' } else { 'lab/OxPin' }
+          gh run download $runId -n $artifact -D $out
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          if ('${{ matrix.app }}' -eq 'Quick') {
+            gh run download $runId -n portable-test -D package
+            if ($LASTEXITCODE) { throw 'Portable download failed' }
+          }
+      - name: Verify portable package against tested application, offline model and sources
+        if: matrix.app == 'Quick'
+        run: |
+          $name = 'OxPin-' + ((Get-Content Cargo.toml | Select-String '^version = "([^"]+)"').Matches[0].Groups[1].Value) + '-windows-x64'
+          $zip = "package/$name.zip"
+          $hash = (Get-FileHash $zip).Hash.ToLowerInvariant()
+          if ((Get-Content "$zip.sha256" -Raw).Trim() -cne "$hash  $name.zip") { throw 'Portable hash mismatch' }
+          Expand-Archive $zip -DestinationPath package
+          $root = "package/$name"
+          foreach ($item in 'OxPin.exe','models/ppocrv5/inference.yml','models/ppocrv5/inference.onnx') {
+            if ((Get-FileHash "$root/$item").Hash -ne (Get-FileHash "lab/OxPin/$item").Hash) { throw "Payload mismatch $item" }
+          }
+          ./scripts/Get-OcrModel.ps1 -Output "$root/models/ppocrv5"
+          $sources = @(git ls-files 'crates/*.rs' 'crates/*.toml' 'Cargo.toml' 'Cargo.lock')
+          if ($LASTEXITCODE -or $sources.Count -lt 30) { throw 'Missing sources' }
+          foreach ($item in $sources) {
+            if ((Get-FileHash "$root/source/$item").Hash -ne (Get-FileHash $item).Hash) { throw "Source mismatch $item" }
+          }
+          Write-Host "Verified portable SHA256 $hash and $($sources.Count) sources"
+          cargo metadata --manifest-path "$root/source/Cargo.toml" --locked --offline --no-deps --format-version 1 | Out-Null
+          if ($LASTEXITCODE) { throw 'Packaged manifests failed' }
+      - name: Isolated Windows UI
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: |
+          $scenario = '${{ matrix.app }}' -replace '[0-9]+$', ''
+          if ($scenario -eq 'Warm') { $env:LAB_IDLE='1'; $scenario='Quick' }
+          ./scripts/lab/Run.ps1 -App $scenario -Rounds 100
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: failure()
+        with:
+          name: fixture-${{ matrix.app }}
+          path: fixture-*.png
+          retention-days: 1

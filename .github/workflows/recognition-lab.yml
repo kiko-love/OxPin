@@ -1,0 +1,48 @@
+name: Mixed text recognition
+on:
+  push:
+    branches: [bench/desktop-v030]
+    paths:
+      - '.github/workflows/recognition-lab.yml'
+      - 'scripts/Get-OcrModel.ps1'
+      - 'scripts/New-MixedSamples.ps1'
+      - 'scripts/New-OcrSamples.ps1'
+      - 'crates/oxpin-ocr/**'
+permissions:
+  contents: read
+jobs:
+  mixed:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Render synthetic labels and verify official ONNX files
+        run: |
+          ./scripts/New-OcrSamples.ps1
+          ./scripts/New-MixedSamples.ps1
+          Get-FileHash target/ocr-mixed/mixed.png | ForEach-Object Hash
+          ./scripts/Get-OcrModel.ps1
+      - name: Offline inference in a Windows session
+        run: |
+          $env:OXPIN_OCR_FIXTURES = (Resolve-Path target/ocr-fixtures).Path
+          $env:OXPIN_OCR_MIXED = (Resolve-Path target/ocr-mixed).Path
+          $env:OXPIN_OCR_MODEL_DIR = (Resolve-Path target/release/models/ppocrv5).Path
+          $log = cargo test --locked --release -p oxpin-ocr --lib quality:: -- --ignored --test-threads=1 --nocapture 2>&1
+          $log | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE) { throw 'Recognition regression' }
+          # Bound character errors separately for each corpus. A single aggregate
+          # score would hide regressions in paragraphs and held-out labels.
+          foreach ($limit in @(
+            @{ Prefix='batch=1 '; Count=528; Max=10 },
+            @{ Prefix='mixed-group=0 '; Count=1072; Max=10 },
+            @{ Prefix='mixed-group=1 '; Count=520; Max=10 }
+          )) {
+            $line = @($log | Where-Object { "$_".Contains($limit.Prefix) })
+            if ($line.Count -ne 1 -or "$($line[0])" -notmatch 'errors=(\d+)/(\d+)' -or
+                [int]$Matches[2] -ne $limit.Count -or [int]$Matches[1] -gt $limit.Max) {
+              throw "Missing results or excessive character errors for $($limit.Prefix)"
+            }
+          }
+          cargo test --locked -p oxpin-ocr --lib

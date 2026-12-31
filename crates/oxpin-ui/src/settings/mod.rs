@@ -26,7 +26,9 @@ use std::{
 };
 
 type Register = Box<dyn Fn(&str) -> Result<(), String>>;
+type Rules = Box<dyn Fn(&str, &str) -> Result<(), String>>;
 pub struct SettingsDeps {
+    pub apply_rules: Rules,
     pub pin_hotkey: bool,
     pub hide_hotkey: bool,
     pub text_hotkey: Option<&'static str>,
@@ -40,6 +42,7 @@ pub struct SettingsWindow {
     deps: Rc<SettingsDeps>,
     events: async_channel::Sender<UiEvent>,
     dir: Entity<InputState>,
+    exceptions: Entity<InputState>,
     template: Entity<InputState>,
     recorder: FocusHandle,
     recording: bool,
@@ -79,6 +82,11 @@ impl SettingsWindow {
                         .unwrap_or_default(),
                 )
         });
+        let exceptions = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Code.exe=F1,F3; game.exe")
+                .default_value(cfg.hotkey_exceptions)
+        });
         let template =
             cx.new(|cx| InputState::new(window, cx).default_value(cfg.save_filename_template));
         cx.subscribe_in(&template, window, |_, _, _: &InputEvent, _, cx| cx.notify())
@@ -102,6 +110,7 @@ impl SettingsWindow {
             events,
             dir,
             template,
+            exceptions,
             recorder,
             autostart,
             recording: false,
@@ -211,6 +220,8 @@ impl SettingsWindow {
             return false;
         }
         self.dir
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.exceptions
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.template.update(cx, |input, cx| {
             input.set_value(defaults.save_filename_template, window, cx)

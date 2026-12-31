@@ -46,6 +46,7 @@ impl OverlayWindow {
             .filter(|a| a.item.tool == Tool::Redact)
             .map(|a| a.item.clone())
             .collect::<Vec<_>>();
+        let epoch = oxpin_system::hotkey::clipboard_epoch();
         let work = cx.background_executor().spawn(async move {
             let mut crop = image
                 .as_bytes(0)
@@ -59,7 +60,7 @@ impl OverlayWindow {
         let task = cx.spawn_in(w, async move |view, cx| {
             let result = work.await;
             let _ = view.update_in(cx, |ov, w, cx| match result {
-                Ok(text) if quick => {
+                Ok(text) if quick && epoch == oxpin_system::hotkey::clipboard_epoch() => {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                     w.remove_window();
                 }

@@ -24,6 +24,8 @@ pub struct Config {
     pub run_after_boot: bool,
     /// 截图全局快捷键，如 `"F1"`、`"Ctrl+Shift+A"`。
     pub hotkey_capture: String,
+    pub hotkey_exceptions: String,
+    pub idle_ocr: bool,
     /// 触发截图到冻结画面的延迟（毫秒）。
     pub capture_delay_ms: u32,
     /// 保存目录；`None` 时使用 `图片\OxPin`。
@@ -43,6 +45,8 @@ impl Default for Config {
             appearance: Appearance::System,
             run_after_boot: false,
             hotkey_capture: "F1".into(),
+            hotkey_exceptions: String::new(),
+            idle_ocr: false,
             capture_delay_ms: 0,
             save_dir: None,
             save_filename_template: "OxPin_$yyyy-MM-dd_HH-mm-ss$".into(),

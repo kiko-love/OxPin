@@ -1,0 +1,71 @@
+name: Cold control response
+on:
+  push:
+    branches: [bench/desktop-v030]
+    paths: ['.github/workflows/control-lab.yml', 'crates/oxpin-system/src/uia*', 'crates/oxpin-system/src/uia/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build the production detector with timing probes
+        run: |
+          $messages = cargo test --release --locked -p oxpin-system --lib --no-run --message-format json
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          foreach ($line in $messages) {
+            $msg = $line | ConvertFrom-Json
+            if ($msg.executable -and $msg.profile.test) {
+              Copy-Item -LiteralPath $msg.executable -Destination detector.exe
+            }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: detector
+          path: detector.exe
+          if-no-files-found: error
+          retention-days: 1
+  measure:
+    needs: probe
+    runs-on: windows-2025
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [header-a, header-b, header-c, center]
+    steps:
+      - name: Measure the first query on an untouched Explorer window
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCENARIO: ${{ matrix.scenario }}
+          HOST: ${{ runner.environment }}
+        run: |
+          if ($env:HOST -ne 'github-hosted' -or ![Environment]::UserInteractive) {throw 'Requires an interactive disposable VM'}
+          gh run download $env:GITHUB_RUN_ID -R $env:GITHUB_REPOSITORY -n detector
+          if ($LASTEXITCODE) {throw 'Download failed'}
+          $dir = Join-Path $env:RUNNER_TEMP Reports
+          [void][IO.Directory]::CreateDirectory($dir)
+          foreach ($i in 1..120) { "Synthetic file $i" | Set-Content (Join-Path $dir "report-$i.txt") }
+          $shell = New-Object -ComObject Shell.Application
+          $shell.Open($dir)
+          Start-Sleep -Seconds 5
+          $window = $shell.Windows() | Where-Object { $_.Document.Folder.Self.Path -eq $dir } | Select-Object -First 1
+          if (!$window) {throw 'Missing fixture'}
+          $window.Document.CurrentViewMode = 4
+          Start-Sleep -Seconds 2
+          # Independent target from the previous 1024 x 768 fixture. Avoid priming UIA.
+          if ($env:SCENARIO -like 'header-*') { $env:OXPIN_PROBE_POINT='410,218' }
+          $env:OXPIN_PROBE_PID = @(Get-Process explorer | ForEach-Object Id) -join ','
+          $output = & ./detector.exe real_window_geometry --ignored --nocapture --test-threads=1 2>&1
+          $output | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -or !($output -match 'class=CabinetWClass') -or !($output -match 'samples=40')) {
+            throw 'Explorer was not measured'
+          }
+          if ($env:SCENARIO -like 'header-*' -and !($output -match 'point-reference=true area=272x25')) {
+            throw 'Early geometry did not match the reference column header'
+          }

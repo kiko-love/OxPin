@@ -179,6 +179,25 @@ impl SettingsWindow {
                             row("截图识字", hint, control, cx)
                         },
                     ))
+                    .item(Self::item(cx, &["暂停","冲突","排除"],|this,cx|{
+                       v_flex().gap_2().child("按应用暂停快捷键")
+                         .child(div().text_sm().text_color(cx.theme().muted_foreground).child("填写进程名可暂停全部快捷键，等号后可指定按键。多个应用用分号分隔。"))
+                         .child(h_flex().gap_2().child(div().flex_1().child(Input::new(&this.exceptions))).child(
+                          Button::new("apply-rules").label("应用").on_click(cx.listener(|this,_,w,cx|{
+                            let value=this.exceptions.read(cx).value().trim().to_owned();
+                            if !oxpin_system::hotkey::validate_rules(&value) {
+                                w.push_notification(Notification::error("请检查进程名与按键，如 Code.exe=F1,F3"),cx);
+                            } else if this.change(w,cx,|cfg|cfg.hotkey_exceptions=value){
+                                w.push_notification(Notification::success("快捷键规则已更新"),cx);
+                            }
+                          }))))
+                    }))
+                    .item(Self::item(cx, &["预加载","识字"],|this,cx|{
+                       row("空闲时预加载识字模型","首次识字更快，会额外占用内存。默认按需加载",
+                        Switch::new("preload").checked(this.cfg().idle_ocr).on_change(cx.listener(|this,on:&bool,w,cx|{
+                            this.change(w,cx,|c| c.idle_ocr = *on);
+                        })),cx)
+                    }))
                     .item(Self::item(cx, &["截图延迟", "定时"], |this, cx| {
                         const DELAYS: [u32; 4] = [0, 100, 300, 1000];
                         let delay = this.cfg().capture_delay_ms;

@@ -425,7 +425,7 @@ impl Snapshot {
             self.chromium = class.starts_with("Chrome_WidgetWin");
             self.refresh_at =
                 (self.chromium || class.starts_with("Qt") || class.starts_with("WeChat"))
-                    .then(|| Instant::now() + std::time::Duration::from_millis(150));
+                    .then(|| Instant::now() + std::time::Duration::from_millis(60));
         } else if self
             .refresh_at
             .is_some_and(|deadline| Instant::now() >= deadline)

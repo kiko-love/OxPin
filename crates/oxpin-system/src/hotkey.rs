@@ -133,6 +133,7 @@ const DIGIT_CODES: [Code; 10] = [
 pub struct HotkeyManager {
     manager: GlobalHotKeyManager,
     current: Option<HotKey>,
+    paused: bool,
 }
 
 impl HotkeyManager {
@@ -143,6 +144,7 @@ impl HotkeyManager {
         let mut this = Self {
             manager,
             current: None,
+            paused: false,
         };
         this.set_capture(capture_spec)?;
         Ok(this)
@@ -151,6 +153,14 @@ impl HotkeyManager {
     /// 更换截图热键：先注册新键，再释放旧键。新旧相同时为无操作。
     pub fn set_capture(&mut self, spec: &str) -> Result<HotKey, HotkeyError> {
         let hotkey = parse_hotkey(spec)?;
+        if self.paused {
+            self.manager
+                .register(hotkey)
+                .map_err(|e| HotkeyError::Register(e.to_string()))?;
+            self.paused = false;
+            self.current = Some(hotkey);
+            return Ok(hotkey);
+        }
         if self.current == Some(hotkey) {
             return Ok(hotkey);
         }
@@ -165,6 +175,23 @@ impl HotkeyManager {
         }
         self.current = Some(hotkey);
         Ok(hotkey)
+    }
+
+    pub fn apply_exceptions(&mut self, rules: &str, exe: &str) -> Result<(), HotkeyError> {
+        let Some(key) = self.current else {
+            return Ok(());
+        };
+        let pause = excluded(rules, exe, key);
+        if pause != self.paused {
+            if pause {
+                self.manager.unregister(key)
+            } else {
+                self.manager.register(key)
+            }
+            .map_err(|e| HotkeyError::Register(e.to_string()))?;
+            self.paused = pause;
+        }
+        Ok(())
     }
 
     /// 当前生效的截图热键。
@@ -184,9 +211,81 @@ impl HotkeyManager {
     }
 }
 
+fn excluded(rules: &str, exe: &str, key: HotKey) -> bool {
+    !exe.is_empty()
+        && rules.split([';', '；']).any(|rule| {
+            let (name, keys) = rule.trim().split_once('=').unwrap_or((rule.trim(), "*"));
+            name.trim().eq_ignore_ascii_case(exe)
+                && (keys.trim() == "*"
+                    || keys
+                        .split([',', '，'])
+                        .any(|s| parse_hotkey(s).ok() == Some(key)))
+        })
+}
+
+pub fn validate_rules(rules: &str) -> bool {
+    rules
+        .split([';', '；'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .all(|rule| {
+            let (name, keys) = rule.split_once('=').unwrap_or((rule, "*"));
+            name.trim().to_ascii_lowercase().ends_with(".exe")
+                && !name.contains(['/', '\\'])
+                && (keys.trim() == "*" || keys.split([',', '，']).all(|s| parse_hotkey(s).is_ok()))
+        })
+}
+
+pub fn foreground_exe() -> Option<String> {
+    use windows::{
+        Win32::{Foundation::CloseHandle, System::Threading::*, UI::WindowsAndMessaging::*},
+        core::PWSTR,
+    };
+    let mut name = [0u16; 1024];
+    let mut len = name.len() as u32;
+    let mut pid = 0;
+    // SAFETY: request the file name only, close the handle even when the window exits.
+    unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let query = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(name.as_mut_ptr()),
+            &mut len,
+        );
+        let _ = CloseHandle(process);
+        query.ok()?;
+    }
+    Some(
+        String::from_utf16_lossy(&name[..len as usize])
+            .rsplit('\\')
+            .next()?
+            .to_owned(),
+    )
+}
+
+pub fn clipboard_epoch() -> u32 {
+    // SAFETY: no clipboard access or ownership transfer.
+    unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exclusions_are_per_application_and_hotkey() {
+        let rules = "Code.exe=F1,Ctrl+Alt+T; demo.exe";
+        assert!(validate_rules(rules));
+        assert!(!validate_rules("code.exe=Ctrl+"));
+        let f1 = parse_hotkey("F1").unwrap();
+        let f3 = parse_hotkey("F3").unwrap();
+        assert!(excluded(rules, "code.EXE", f1));
+        assert!(!excluded(rules, "code.exe", f3));
+        assert!(!excluded(rules, "decode.exe", f1));
+        assert!(excluded(rules, "demo.exe", f3));
+    }
 
     #[test]
     fn parses_plain_fkey() {

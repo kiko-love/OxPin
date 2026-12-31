@@ -67,7 +67,7 @@ impl OverlayWindow {
             }
         }
     }
-    pub(super) fn restore_items(&mut self, items: Vec<Annotation>, s: f32, cx: &mut Context<Self>) {
+    pub(crate) fn restore_items(&mut self, items: Vec<Annotation>, s: f32, cx: &mut Context<Self>) {
         if let Some(r) = self.selection {
             self.strokes = items
                 .into_iter()

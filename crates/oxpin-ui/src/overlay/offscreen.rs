@@ -64,6 +64,7 @@ fn render_offscreen() {
             theme::apply(Appearance::Dark, cx);
             let settings = gpui_kit::open_window(hidden(cx), cx, |w, cx| {
                 let deps = Rc::new(SettingsDeps {
+                    apply_rules: Box::new(|_, _| Ok(())),
                     pin_hotkey: true,
                     hide_hotkey: true,
                     register: Box::new(|_| Ok(())),

@@ -150,6 +150,12 @@ impl OverlayWindow {
             .map(|[x, y]| point(px(x as f32 / scale), px(y as f32 / scale)))
             .unwrap_or_else(|| window.mouse_position());
         view.request_snap(pos, scale);
+        if let Some(at) = view.picker.requested
+            && let Some(raw) = view.image.as_bytes(0)
+            && let Some(hit) = SnapRect::solid_control(at, raw, size)
+        {
+            view.picker.update(at, vec![hit]);
+        }
         view
     }
 
@@ -241,6 +247,17 @@ impl OverlayWindow {
         {
             regions[0] = regions[0].align_flat_edges(at, pixels, self.size);
         }
+        if self.picker.requested == Some(at)
+            && let Some(hit) = self.picker.current()
+            && hit.contains(at)
+            && !self.picker.multiple()
+            && !self.picker.window_only
+            && regions.first().is_none_or(|parent| {
+                parent.w > hit.w * 2 && parent.h > hit.h * 2 && parent.contains(at)
+            })
+        {
+            regions.insert(0, hit);
+        }
         let changed = self.picker.update(at, regions);
         if self.origin.is_some() {
             return;
@@ -248,7 +265,7 @@ impl OverlayWindow {
         if self.picker.requested == Some(at)
             && let Some(hit) = self.picker.current()
             && let Some((when, scale)) = self.pending_click.take()
-            && when.elapsed() < std::time::Duration::from_millis(500)
+            && when.elapsed() < std::time::Duration::from_millis(1100)
         {
             self.select(hit.rect(scale), scale, cx);
             cx.notify();
