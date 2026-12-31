@@ -1,0 +1,20 @@
+[package]
+name = "oxpin-output"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+regex="1"
+oxpin-ocr={path="../oxpin-ocr"}
+oxpin-capture = { path = "../oxpin-capture" }
+image = { version = "0.25", default-features = false, features = ["jpeg","png"] }
+flate2 = "1.1"
+png = "0.18"
+rxing = { version = "0.9.4", default-features = false, features = ["encoding_rs","decoders","full_barcode_format_support","multi_barcode_readers"] }
+rust_xlsxwriter = "0.107.0"
+
+[dev-dependencies]
+rxing = { version = "0.9.4", default-features = false, features = ["encoders"] }

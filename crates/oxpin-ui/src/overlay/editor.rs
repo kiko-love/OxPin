@@ -67,7 +67,7 @@ impl OverlayWindow {
             }
         }
     }
-    pub(super) fn restore_items(&mut self, items: Vec<Annotation>, s: f32, cx: &mut Context<Self>) {
+    pub(crate) fn restore_items(&mut self, items: Vec<Annotation>, s: f32, cx: &mut Context<Self>) {
         if let Some(r) = self.selection {
             self.strokes = items
                 .into_iter()
@@ -547,7 +547,9 @@ impl OverlayWindow {
             };
             self.request_snap(w.mouse_position(), w.scale_factor())
         } else {
-            w.remove_window()
+            // The right button is already up. Retire the visible surface
+            // before GPUI releases the textures and the next window is prepared.
+            self.retire(w)
         }
         cx.notify()
     }

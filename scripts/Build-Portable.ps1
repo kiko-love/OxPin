@@ -29,13 +29,13 @@ try {
         }
         foreach ($doc in 'LICENSE','README.md','README.en.md','PRIVACY.md','THIRD-PARTY-NOTICES.txt',
             'CHANGELOG.md','CONTRIBUTING.md','CODE_OF_CONDUCT.md','SECURITY.md','rust-toolchain.toml',
-            'docs/ARCHITECTURE.md','docs/TESTING.md','docs/images/hero.webp','docs/images/markup.webp',
-            'docs/images/snap.webp','docs/images/ocr.webp','docs/images/themes.webp') {
+            'docs/ARCHITECTURE.md','docs/TESTING.md','docs/images/hero.png','docs/images/ocr.png',
+            'docs/images/export.png','docs/images/table.png','docs/images/translate.png','docs/images/actions.png') {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $PWD $doc), "$name/$doc")
         }
         # Include the corresponding sources, even for a local build before the first commit.
         $files = @('Cargo.lock','Cargo.toml','rust-toolchain.toml','about.toml','deny.toml','LICENSE',
-            'scripts/Update-Notices.ps1','scripts/New-OcrSamples.ps1','scripts/New-MixedSamples.ps1','scripts/Get-OcrModel.ps1','scripts/Build-Portable.ps1','THIRD-PARTY-NOTICES.txt')
+            'scripts/Update-Notices.ps1','scripts/New-OcrSamples.ps1','scripts/New-MixedSamples.ps1','scripts/New-FormSamples.ps1','crates/oxpin-output/tests/forms.rs','scripts/Get-OcrModel.ps1','scripts/Build-Portable.ps1','THIRD-PARTY-NOTICES.txt')
         foreach ($package in $metadata.packages) {
             $files += [IO.Path]::GetRelativePath($PWD, $package.manifest_path)
             $src = Join-Path (Split-Path -Parent $package.manifest_path) 'src'

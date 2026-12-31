@@ -2,7 +2,7 @@
 use crate::{Finish, FinishAction, FinishSelection, UiEvent, native_id};
 use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::{
-    Icon, Sizable,
+    ActiveTheme, Icon, Selectable, Sizable,
     button::{Button, ButtonVariants},
     h_flex,
 };
@@ -16,6 +16,10 @@ pub enum PinCommand {
     Toggle,
     Arrange,
     Unlock,
+    Solo(isize),
+    Closed(isize),
+    Restore,
+    Move(isize, [i32; 2]),
 }
 
 #[derive(Default)]
@@ -23,8 +27,13 @@ pub(crate) struct Manager {
     views: Vec<WeakEntity<Pin>>,
     hidden: bool,
     suspended: bool,
+    solo: Option<isize>,
 }
 struct Pin {
+    layers: Option<(Arc<RenderImage>, Vec<oxpin_annotate::Annotation>)>,
+    selected: bool,
+    layout: Option<([i32; 4], f32, bool)>,
+    crop: Option<([f32; 2], [f32; 2])>,
     id: isize,
     frame: Arc<RenderImage>,
     size: (u32, u32),
@@ -67,13 +76,19 @@ impl Manager {
     pub async fn open(
         &mut self,
         frame: CaptureFrame,
+        layers: Option<(CaptureFrame, Vec<oxpin_annotate::Annotation>)>,
+        at: Option<[i32; 2]>,
         tx: async_channel::Sender<UiEvent>,
         finish: Finish,
         cx: &mut AsyncApp,
     ) {
         let size = (frame.width, frame.height);
         let area = screen();
-        let zoom = initial_zoom(size, area);
+        let zoom = if at.is_some() {
+            1.
+        } else {
+            initial_zoom(size, area)
+        };
         let [width, height] = fit(size, zoom);
         let shift = (self.views.len() % 6) as i32 * 20;
         let pos = [
@@ -82,9 +97,15 @@ impl Manager {
             width,
             height,
         ];
-        let img = cx
+        let pos = at.map(|[x, y]| [x, y, width, height]).unwrap_or(pos);
+        let (img, layers) = cx
             .background_executor()
-            .spawn(async move { crate::image_from_rgba(frame) })
+            .spawn(async move {
+                (
+                    crate::image_from_rgba(frame),
+                    layers.map(|(base, items)| (crate::image_from_rgba(base), items)),
+                )
+            })
             .await;
         let request = cx.update(|cx| {
             let mut opt = crate::overlay::overlay_window_options(Bounds::new(
@@ -97,16 +118,21 @@ impl Manager {
             opt.is_movable = true;
             let tx = tx.clone();
             gpui_kit::open_window(opt, cx, move |w, cx| {
-                cx.new(|cx| Pin::new(img, size, tx, finish, zoom, w, cx))
+                cx.new(|cx| {
+                    let mut pin = Pin::new(img, size, tx, finish, zoom, w, cx);
+                    pin.layers = layers;
+                    pin
+                })
             })
         });
         match request.await {
             Ok((handle, view)) => {
                 self.views.retain(|p| p.upgrade().is_some());
-                if self.hidden && !self.suspended {
+                if (self.hidden || self.solo.take().is_some()) && !self.suspended {
                     self.each(cx, |pin| floating::show(pin.id, true));
                 }
                 self.hidden = false;
+                self.solo = None;
                 self.views.push(view.downgrade());
                 let _ = handle.update(cx, |_, w, cx| {
                     let id = view.read(cx).id;
@@ -138,11 +164,46 @@ impl Manager {
         }
         self.suspended = on;
         let visible = !on && !self.hidden;
-        self.each(cx, |p| floating::show(p.id, visible));
+        self.visibility(cx, visible);
+    }
+    fn visibility(&mut self, cx: &mut AsyncApp, visible: bool) {
+        let solo = self.solo;
+        self.each(cx, |p| {
+            floating::show(p.id, visible && solo.is_none_or(|id| id == p.id))
+        });
     }
     pub fn command(&mut self, cmd: PinCommand, cx: &mut AsyncApp) {
         match cmd {
+            PinCommand::Closed(id) => {
+                if self.solo == Some(id) {
+                    self.solo = None;
+                    self.visibility(cx, !self.hidden && !self.suspended);
+                }
+            }
+            PinCommand::Solo(id) => {
+                self.solo = (self.solo != Some(id)).then_some(id);
+                self.visibility(cx, !self.hidden && !self.suspended);
+            }
+            PinCommand::Move(id, [x, y]) => self.each(cx, |p| {
+                if p.selected
+                    && !p.locked
+                    && p.id != id
+                    && let Some([l, t, w, h]) = floating::bounds(p.id)
+                {
+                    floating::place(p.id, [l + x, t + y, w, h], false);
+                }
+            }),
+            PinCommand::Restore => self.each(cx, |p| {
+                if !p.locked
+                    && let Some((bounds, zoom, small)) = p.layout.take()
+                {
+                    p.zoom = zoom;
+                    p.small = small;
+                    floating::place(p.id, bounds, false);
+                }
+            }),
             PinCommand::Toggle => {
+                self.solo = None;
                 self.hidden = !self.hidden;
                 let visible = !self.hidden && !self.suspended;
                 self.each(cx, |p| floating::show(p.id, visible))
@@ -158,7 +219,15 @@ impl Manager {
                 self.views.retain(|v| v.upgrade().is_some());
                 self.views
                     .sort_by_key(|v| cx.update(|cx| v.upgrade().map(|v| v.read(cx).group)));
-                let count = self.views.len().max(1) as i32;
+                let mut selected = 0;
+                let mut all = 0;
+                self.each(cx, |p| {
+                    if !p.locked {
+                        all += 1;
+                        selected += i32::from(p.selected);
+                    }
+                });
+                let count = if selected > 0 { selected } else { all.max(1) };
                 let cols = (count as f32 * area.w as f32 / area.h as f32)
                     .sqrt()
                     .ceil()
@@ -166,7 +235,8 @@ impl Manager {
                 let cell = (area.w / cols, area.h / ((count + cols - 1) / cols));
                 let mut i = 0;
                 self.each(cx, |p| {
-                    if !p.locked {
+                    if !p.locked && (selected == 0 || p.selected) {
+                        p.layout = floating::bounds(p.id).map(|r| (r, p.zoom, p.small));
                         p.small = false;
                         p.zoom = ((cell.0 - 16).max(1) as f32 / p.size.0 as f32)
                             .min((cell.1 - 16).max(1) as f32 / p.size.1 as f32)
@@ -182,8 +252,8 @@ impl Manager {
                             ],
                             false,
                         );
+                        i += 1;
                     }
-                    i += 1;
                 });
             }
         }
@@ -252,7 +322,15 @@ impl Pin {
     ) -> Self {
         let focus = cx.focus_handle();
         w.focus(&focus, cx);
+        cx.on_release(|pin, _| {
+            let _ = pin.tx.try_send(UiEvent::Pins(PinCommand::Closed(pin.id)));
+        })
+        .detach();
         Pin {
+            layers: None,
+            selected: false,
+            layout: None,
+            crop: None,
             id: native_id(w).unwrap_or_default(),
             frame: img,
             size,
@@ -344,11 +422,27 @@ impl Pin {
     }
     fn action(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
         match key {
+            "escape" if self.crop.is_some() => self.crop = None,
             "escape" | "x" => w.remove_window(),
+            "h" | "a" | "u" => {
+                let cmd = match key {
+                    "h" => PinCommand::Solo(self.id),
+                    "a" => PinCommand::Arrange,
+                    _ => PinCommand::Restore,
+                };
+                let _ = self.tx.try_send(UiEvent::Pins(cmd));
+            }
             "space" => {
-                let _ = self
-                    .tx
-                    .try_send(UiEvent::EditPin(self.frame.clone(), self.size));
+                let _ = self.tx.try_send(UiEvent::EditPin(
+                    self.layers
+                        .as_ref()
+                        .map_or_else(|| self.frame.clone(), |l| l.0.clone()),
+                    self.size,
+                    self.layers
+                        .as_ref()
+                        .map(|l| l.1.clone())
+                        .unwrap_or_default(),
+                ));
             }
             "l" => self.locked = !self.locked,
             "t" => {
@@ -360,6 +454,29 @@ impl Pin {
                 self.small = false;
                 self.resize([0.5; 2]);
             }
+            "g" | "d" => (self.finish)(FinishSelection::whole(
+                self.frame.clone(),
+                self.size,
+                FinishAction::Inspect(if key == "g" {
+                    crate::Page::Table
+                } else {
+                    crate::Page::Privacy
+                }),
+            )),
+            "y" | "r" => (self.finish)(FinishSelection::whole(
+                self.frame.clone(),
+                self.size,
+                FinishAction::Inspect(if key == "r" {
+                    crate::Page::Translate
+                } else {
+                    crate::Page::Chat
+                }),
+            )),
+            "f" => (self.finish)(FinishSelection::whole(
+                self.frame.clone(),
+                self.size,
+                FinishAction::Inspect(crate::Page::Text),
+            )),
             "c" | "s" => (self.finish)(FinishSelection::whole(
                 self.frame.clone(),
                 self.size,
@@ -370,6 +487,7 @@ impl Pin {
                 },
             )),
             "e" if self.ocr.is_none() => {
+                let epoch = oxpin_system::hotkey::clipboard_epoch();
                 let frame = self.frame.clone();
                 let size = self.size;
                 self.message = Some("识别中…".into());
@@ -385,6 +503,9 @@ impl Pin {
                         .await;
                     let _ = this.update(cx, |p, cx| {
                         p.message = Some(match text {
+                            Ok(_) if epoch != oxpin_system::hotkey::clipboard_epoch() => {
+                                "剪贴板已更新，未覆盖".into()
+                            }
                             Ok(text) => {
                                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                                 "文字已复制".into()
@@ -405,6 +526,17 @@ impl Pin {
         cx.notify()
     }
 }
+fn crop_bounds(a: [f32; 2], b: [f32; 2], view: [f32; 2], size: (u32, u32)) -> Option<[u32; 4]> {
+    let axis = |i: usize, n: u32| {
+        let map = |p: f32| ((p / view[i]).clamp(0., 1.) * n as f32).round() as u32;
+        let start = map(a[i].min(b[i]));
+        (start, map(a[i].max(b[i])) - start)
+    };
+    let (x, w) = axis(0, size.0);
+    let (y, h) = axis(1, size.1);
+    (w > 1 && h > 1).then_some([x, y, w, h])
+}
+
 impl Render for Pin {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut root = div()
@@ -435,6 +567,17 @@ impl Render for Pin {
                 MouseButton::Left,
                 cx.listener(|p, e: &MouseDownEvent, w, cx| {
                     w.focus(&p.focus, cx);
+                    if e.modifiers.control {
+                        p.selected = !p.selected;
+                        cx.notify();
+                        return;
+                    }
+                    if e.modifiers.shift {
+                        let pt = [f32::from(e.position.x), f32::from(e.position.y)];
+                        p.crop = Some((pt, pt));
+                        cx.notify();
+                        return;
+                    }
                     if p.locked {
                         return;
                     }
@@ -448,7 +591,16 @@ impl Render for Pin {
                     }
                 }),
             )
-            .on_mouse_move(cx.listener(|p, e: &MouseMoveEvent, _, _| {
+            .on_mouse_move(cx.listener(|p, e: &MouseMoveEvent, _, cx| {
+                if let Some((_, end)) = &mut p.crop {
+                    if e.dragging() {
+                        *end = [e.position.x.into(), e.position.y.into()];
+                    } else {
+                        p.crop = None;
+                    }
+                    cx.notify();
+                    return;
+                }
                 if !e.dragging() {
                     p.drag = None;
                     return;
@@ -456,13 +608,35 @@ impl Render for Pin {
                 if let Some((at, start)) = p.drag
                     && let Some(now) = oxpin_system::RegionDetector::cursor_position()
                 {
-                    floating::place(p.id, drag_rect(start, at, now), false);
+                    let rect = drag_rect(start, at, now);
+                    if p.selected
+                        && let Some(old) = floating::bounds(p.id)
+                    {
+                        let delta = [rect[0] - old[0], rect[1] - old[1]];
+                        let _ = p.tx.try_send(UiEvent::Pins(PinCommand::Move(p.id, delta)));
+                    }
+                    floating::place(p.id, rect, false);
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|p, _, _, _| {
-                    if p.drag.take().is_some() {
+                cx.listener(|p, _, w, cx| {
+                    if let Some((start, end)) = p.crop.take() {
+                        let view = w.viewport_size();
+                        if let Some([x, y, width, height]) =
+                            crop_bounds(start, end, [view.width.into(), view.height.into()], p.size)
+                        {
+                            let mut job =
+                                FinishSelection::whole(p.frame.clone(), p.size, FinishAction::Pin);
+                            job.x = x as i32;
+                            job.y = y as i32;
+                            job.w = width;
+                            job.h = height;
+                            (p.finish)(job);
+                        }
+                        cx.notify();
+                    }
+                    if p.drag.take().is_some() && !p.selected {
                         p.snap()
                     }
                 }),
@@ -474,6 +648,36 @@ impl Render for Pin {
                     p.action(key, w, cx)
                 }
             }));
+        if self.hover && !self.pass && !self.selected {
+            root = root.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .border_1()
+                    .border_color(rgba(0x65799180)),
+            );
+        }
+        if self.selected {
+            root = root.child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .border_2()
+                    .border_color(rgb(0x2693ff)),
+            );
+        }
+        if let Some(([x, y], [r, b])) = self.crop {
+            return root.child(
+                div()
+                    .absolute()
+                    .left(px(x.min(r)))
+                    .top(px(y.min(b)))
+                    .w(px((x - r).abs()))
+                    .h(px((y - b).abs()))
+                    .border_2()
+                    .border_color(rgb(0x2693ff)),
+            );
+        }
         if self.hover && !self.pass {
             let width = f32::from(w.viewport_size().width);
             let mut bar = h_flex()
@@ -483,13 +687,26 @@ impl Render for Pin {
                 .top(px(5.))
                 .right(px(5.))
                 .rounded_lg()
-                .bg(rgba(0x171d28ef))
+                .bg(cx.theme().background)
+                .border_1()
+                .border_color(cx.theme().border)
+                .gap(px(1.))
                 .p_1()
                 .shadow_md()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
             for (key, glyph, tip, min) in [
-                ("space", Glyph::Pencil, "重新标注  Space", 200.),
+                ("a", Glyph::LayoutGrid, "排列选中项 A · Ctrl 单击多选", 336.),
+                ("u", Glyph::Undo2, "恢复排列 U", 304.),
+                ("h", Glyph::Eye, "仅看此图 / 恢复 H", 270.),
+                (
+                    "space",
+                    Glyph::Pencil,
+                    "重新标注 Space · Shift 拖选裁剪副本",
+                    200.,
+                ),
                 ("e", Glyph::ScanText, "识字并复制  E", 170.),
+                ("r", Glyph::Languages, "原位翻译  R", 370.),
+                ("y", Glyph::Sparkles, "智能动作与问答  Y", 400.),
                 ("c", Glyph::Copy, "复制原尺寸  Ctrl+C", 140.),
                 ("l", Glyph::Lock, "锁定位置  L", 108.),
                 (
@@ -502,13 +719,15 @@ impl Render for Pin {
             ] {
                 if width >= min {
                     let icon = Icon::new(glyph).text_color(if self.locked && key == "l" {
-                        rgb(0x59b7ff)
+                        cx.theme().sidebar_accent_foreground
                     } else {
-                        white().into()
+                        cx.theme().foreground
                     });
                     bar = bar.child(
                         Button::new(key)
-                            .small()
+                            .with_size(px(26.))
+                            .selected(self.locked && key == "l")
+                            .accessibility_label(tip)
                             .ghost()
                             .tooltip(tip)
                             .icon(icon)
@@ -525,13 +744,21 @@ impl Render for Pin {
                         .left(px(6.))
                         .px_2()
                         .py_1()
-                        .bg(rgba(0x171d28ef))
-                        .text_color(white())
+                        .bg(cx.theme().background)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .shadow_sm()
+                        .text_color(cx.theme().foreground)
                         .rounded_md()
-                        .text_size(px(11.))
+                        .text_size(px(12.))
+                        .max_w(px(width - 12.))
+                        .truncate()
                         .child(self.message.clone().unwrap_or_else(|| {
+                            if width < 248. {
+                                return format!("{:.0}%  ·  组 {}", self.zoom * 100., self.group);
+                            }
                             format!(
-                                "{:.0}%  ·  {}%  ·  组 {}",
+                                "缩放 {:.0}%   ·   不透明度 {}%   ·   组 {}",
                                 self.zoom * 100.,
                                 self.opacity as u32 * 100 / 255,
                                 self.group
@@ -546,8 +773,21 @@ impl Render for Pin {
 
 #[cfg(test)]
 mod tests {
+    use super::crop_bounds;
     use super::{Screen, board, fit, initial_zoom};
     use crate::image_from_rgba as crate_image;
+    #[test]
+    fn crop_is_clipped_to_original_pixels() {
+        assert_eq!(
+            crop_bounds([110., 75.], [20., -5.], [100., 100.], (200, 200)),
+            Some([40, 0, 160, 150])
+        );
+        assert_eq!(
+            crop_bounds([1., 1.], [1., 1.], [100., 100.], (200, 200)),
+            None
+        );
+    }
+
     #[test]
     fn drag_uses_physical_coordinates_across_displays() {
         assert_eq!(

@@ -12,6 +12,69 @@ impl SnapRect {
     pub(super) fn contains(self, [x, y]: [i32; 2]) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
     }
+    // Provisional first-frame hit on the frozen image only. Require a closed,
+    // high-contrast boundary with uniform inner and outer rings. Never guess
+    // widths across a gradient, rounded corner, glyph or partial occlusion.
+    pub(super) fn solid_control([x, y]: [i32; 2], pixels: &[u8], size: (u32, u32)) -> Option<Self> {
+        let (w, h) = (size.0 as i32, size.1 as i32);
+        if x < 1
+            || y < 1
+            || x >= w - 1
+            || y >= h - 1
+            || pixels.len() / 4 != size.0 as usize * size.1 as usize
+        {
+            return None;
+        }
+        let color = |u: i32, v: i32| {
+            let i = (v as usize * w as usize + u as usize) * 4;
+            [pixels[i], pixels[i + 1], pixels[i + 2]]
+        };
+        let fill = color(x, y);
+        let seek = |dx: i32, dy: i32, max: i32| -> Option<i32> {
+            for n in 1..=max {
+                let (u, v) = (x + dx * n, y + dy * n);
+                if u < 0 || v < 0 || u >= w || v >= h {
+                    return None;
+                }
+                if color(u, v) != fill {
+                    return Some(n);
+                }
+            }
+            None
+        };
+        let (l, r, t, b) = (
+            x - seek(-1, 0, 512)?,
+            x + seek(1, 0, 512)?,
+            y - seek(0, -1, 160)?,
+            y + seek(0, 1, 160)?,
+        );
+        let rect = Self {
+            x: l + 1,
+            y: t + 1,
+            w: r - l - 1,
+            h: b - t - 1,
+        };
+        if !(24..=512).contains(&rect.w) || !(16..=160).contains(&rect.h) {
+            return None;
+        }
+        let bg = color(l, y);
+        if (0..3).all(|i| bg[i].abs_diff(fill[i]) < 48) {
+            return None;
+        }
+        let horizontal = (l + 1..r).all(|u| {
+            color(u, t) == bg
+                && color(u, b) == bg
+                && color(u, t + 1) == fill
+                && color(u, b - 1) == fill
+        });
+        let vertical = (t + 1..b).all(|v| {
+            color(l, v) == bg
+                && color(r, v) == bg
+                && color(l + 1, v) == fill
+                && color(r - 1, v) == fill
+        });
+        (horizontal && vertical).then_some(rect)
+    }
     /// UIA rounds subpixel bounds outwards. For a flat rectangular control,
     /// trim a single background row/column only when all four edges agree
     /// on both colors. Never alter the source, a parent or a manual selection.
@@ -103,6 +166,7 @@ pub(super) struct Picker {
     pub requested: Option<[i32; 2]>,
     regions: Vec<SnapRect>,
     level: usize,
+    manual: bool,
     pub window_only: bool,
     scroll: f32,
 }
@@ -120,24 +184,71 @@ impl Picker {
         !self.window_only && self.regions.len() > 1
     }
 
-    pub fn update(&mut self, at: [i32; 2], regions: Vec<SnapRect>) -> bool {
-        // 较晚返回的控件只有仍包含最新光标位置时才可用于预览。
-        if self.requested != Some(at)
-            && !self
-                .requested
-                .is_some_and(|point| regions.first().is_some_and(|r| r.contains(point)))
+    pub fn position(&self) -> (usize, usize) {
+        (self.level + 1, self.regions.len())
+    }
+
+    // Prefer a compact clickable tile to its inset text label. Keep both
+    // candidates so scrolling inward still reaches individual glyph bounds.
+    fn preferred(regions: &[SnapRect]) -> usize {
+        let [label, tile, _, ..] = regions else {
+            return 0;
+        };
+        // A scroll rail can cover the edge of the row text. Keep its own
+        // thumb and arrow controls selectable before the rail itself.
+        if let Some(index) = regions[..regions.len() - 1].iter().position(|r| {
+            (8..=36).contains(&r.w)
+                && r.h >= r.w * 6
+                && label.w >= r.w * 2
+                && label.h <= r.w * 3
+                && label.x < r.x
+                && label.x + label.w > r.x
+        }) {
+            return index;
+        }
+        let pad = tile.h - label.h;
+        // Tiny centered icons embedded in a toolbar button are decoration.
+        // Do not promote off-center icons in a row or next to another action.
+        if (9..=34).contains(&label.w)
+            && (9..=34).contains(&label.h)
+            && tile.w >= label.w + 4
+            && tile.h >= label.h + 4
+            && tile.w <= label.w * 3
+            && tile.h <= label.h * 3
+            && (tile.x + tile.w / 2 - label.x - label.w / 2).abs() <= 2
+            && (tile.y + tile.h / 2 - label.y - label.h / 2).abs() <= 2
         {
+            return 1;
+        }
+        usize::from(
+            (12..=54).contains(&label.h)
+                && label.w >= label.h
+                && tile.w >= label.w + 6
+                && tile.w <= tile.h * 9
+                && (4..=label.h).contains(&pad)
+                && (tile.y + tile.h / 2 - label.y - label.h / 2).abs() <= 2
+                && label.x > tile.x
+                && label.x + label.w < tile.x + tile.w
+                && label.y >= tile.y
+                && label.y + label.h <= tile.y + tile.h,
+        )
+    }
+    pub fn update(&mut self, at: [i32; 2], regions: Vec<SnapRect>) -> bool {
+        // A stale ancestor can cover the new pointer and still replace a better
+        // current hit. Only publish results for the exact requested position.
+        if self.requested != Some(at) {
             return false;
         }
         if self.regions == regions {
             return false;
         }
         // 迟到的网页控件和同一父容器里的指针微移不应撤销手动滚轮选择。
-        self.level = self
+        let chosen = self
             .current()
-            .filter(|_| self.level > 0)
-            .and_then(|current| regions.iter().position(|r| *r == current))
-            .unwrap_or(0);
+            .filter(|_| self.manual)
+            .and_then(|current| regions.iter().position(|r| *r == current));
+        self.manual = chosen.is_some();
+        self.level = chosen.unwrap_or_else(|| Self::preferred(&regions));
         self.regions = regions;
         self.scroll = 0.;
         true
@@ -161,6 +272,7 @@ impl Picker {
             self.level.saturating_sub(1)
         };
         self.scroll = 0.;
+        self.manual = true;
         self.level != old
     }
 }
@@ -248,6 +360,95 @@ impl SelRect {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn covered_text_and_toolbar_icons_keep_both_levels() {
+        use super::{Picker, SnapRect as R};
+        let window = R {
+            x: 0,
+            y: 0,
+            w: 1024,
+            h: 768,
+        };
+        let text = R {
+            x: 826,
+            y: 408,
+            w: 80,
+            h: 19,
+        };
+        let rail = R {
+            x: 897,
+            y: 206,
+            w: 17,
+            h: 415,
+        };
+        assert_eq!(Picker::preferred(&[text, rail, window]), 1);
+        let arrow = R {
+            x: 897,
+            y: 206,
+            w: 17,
+            h: 17,
+        };
+        assert_eq!(Picker::preferred(&[arrow, rail, window]), 0);
+        let icon = R {
+            x: 14,
+            y: 16,
+            w: 16,
+            h: 16,
+        };
+        let button = R {
+            x: 0,
+            y: 0,
+            w: 44,
+            h: 48,
+        };
+        assert_eq!(Picker::preferred(&[icon, button, window]), 1);
+        assert_eq!(
+            Picker::preferred(&[icon, R { w: 280, ..button }, window]),
+            0
+        );
+    }
+
+    #[test]
+    fn inset_label_prefers_button_and_keeps_manual_choice() {
+        let a = super::SnapRect {
+            x: 10,
+            y: 4,
+            w: 57,
+            h: 16,
+        };
+        let b = super::SnapRect {
+            x: 0,
+            y: 0,
+            w: 90,
+            h: 24,
+        };
+        let outer = super::SnapRect {
+            w: 900,
+            h: 360,
+            ..b
+        };
+        let mut p = super::Picker {
+            requested: Some([44, 10]),
+            ..Default::default()
+        };
+        p.update([44, 10], vec![a, b, outer]);
+        assert_eq!(p.current(), Some(b));
+        assert!(p.step(-1.));
+        p.update([44, 10], vec![a, b, super::SnapRect { h: 480, ..outer }]);
+        assert_eq!(p.current(), Some(a));
+    }
+    #[test]
+    fn closed_control_needs_four_intact_sides() {
+        let mut raw = vec![255u8; 80 * 50 * 4];
+        for y in 6..40 {
+            raw[(y * 80 + 10) * 4..(y * 80 + 70) * 4].fill(20);
+        }
+        let hit = super::SnapRect::solid_control([48, 15], &raw, (80, 50)).unwrap();
+        assert_eq!((hit.x, hit.y, hit.w, hit.h), (10, 6, 60, 34));
+        raw[(6 * 80 + 38) * 4] = 88;
+        assert!(super::SnapRect::solid_control([48, 15], &raw, (80, 50)).is_none());
+        assert!(super::SnapRect::solid_control([-7, 15], &raw, (80, 50)).is_none());
+    }
     use super::{Picker, SelRect, SnapRect};
 
     #[test]
@@ -319,6 +520,8 @@ mod tests {
             }]
         ));
         assert!(picker.update([12, 20], vec![button, window]));
+        assert_eq!(picker.current(), Some(button));
+        assert!(!picker.update([11, 20], vec![window]));
         assert_eq!(picker.current(), Some(button));
         assert!(picker.step(3.));
         assert!(!picker.step(3.));

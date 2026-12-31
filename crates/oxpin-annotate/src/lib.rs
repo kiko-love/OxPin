@@ -4,9 +4,10 @@
 //! 显示端按 `1 / pixels_per_point` 缩放绘制，保存时由 [`compose`]
 //! 直接合成到 RGBA 缓冲上（tiny-skia 抗锯齿）。
 
+mod background;
 mod effects;
 mod lettering;
-pub use lettering::text_frame;
+pub use lettering::{replace_line, text_frame};
 use tiny_skia::{LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
 /// 标注工具。

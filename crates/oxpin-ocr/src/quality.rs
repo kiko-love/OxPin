@@ -70,7 +70,8 @@ fn mixed_text() {
     let root = std::path::PathBuf::from(std::env::var_os("OXPIN_OCR_MIXED").unwrap());
     let atlas = image::open(root.join("mixed.png")).unwrap().to_rgba8();
     let labels = std::fs::read_to_string(root.join("mixed.txt")).unwrap();
-    assert_eq!(labels.lines().count(), 112);
+    let extra = std::env::var_os("OXPIN_EXTRA").is_some();
+    assert_eq!(labels.lines().count(), if extra { 96 } else { 112 });
     let lang = super::engine()
         .and_then(|e| e.RecognizerLanguage()?.LanguageTag())
         .map(|s| s.to_string_lossy())
@@ -78,9 +79,16 @@ fn mixed_text() {
     let compare = lang.starts_with("zh");
     eprintln!("windows-language={lang} compare={compare}");
     let chars = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<Vec<_>>();
-    for (group, rows) in labels.lines().collect::<Vec<_>>().chunks(96).enumerate() {
+    for (group, rows) in labels
+        .lines()
+        .collect::<Vec<_>>()
+        .chunks(if extra { 32 } else { 96 })
+        .enumerate()
+    {
         let (mut edits, mut total, mut exact, mut accelerated, mut preserved) = (0, 0, 0, 0, 0);
         let mut times = Vec::new();
+        let mut strict = 0;
+        let mut digits = 0;
         for (i, row) in rows.iter().enumerate() {
             let mut fields = row.splitn(5, '|');
             let mut number = || fields.next().unwrap().parse::<u32>().unwrap();
@@ -94,6 +102,14 @@ fn mixed_text() {
             accelerated += usize::from(used);
             let actual = model.unwrap_or_else(|| windows_text(gray.clone()).unwrap_or_default());
             let us = clock.elapsed().as_micros();
+            strict += usize::from(label == actual);
+            let numbers = |s: &str| {
+                s.chars()
+                    .filter(|c| c.is_ascii_digit() || matches!(c, '.' | ','))
+                    .collect::<String>()
+            };
+            digits += usize::from(numbers(&label) == numbers(&actual));
+
             let target = chars(&label);
             let error = distance(&target, &chars(&actual));
             let before = if compare {
@@ -116,7 +132,7 @@ fn mixed_text() {
         let n = rows.len();
         let p95 = times[(times.len() * 95).div_ceil(100) - 1];
         eprintln!(
-            "mixed-group={group} n={n} model={accelerated} lines={preserved} exact={exact} errors={edits}/{total} p95={p95}us"
+            "mixed-group={group} n={n} strict={strict} digits={digits} model={accelerated} lines={preserved} exact={exact} errors={edits}/{total} p95={p95}us"
         );
         assert!(
             accelerated * 10 >= n * 9,

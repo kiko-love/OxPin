@@ -23,6 +23,13 @@ impl SnapRect {
     }
     pub fn resize(self, edge: [i32; 2], delta: [i32; 2], (w, h): (u32, u32)) -> Self {
         fn axis(start: i32, len: i32, max: i32, side: i32, d: i32) -> (i32, i32) {
+            // A single physical pixel is selectable even on a fractional-DPI
+            // display. Grow inward when it lies on the first or last edge.
+            if max < 2 {
+                return (0, max.max(0));
+            }
+            let start = start.clamp(0, max - 2);
+            let len = len.clamp(2, max - start);
             let last = start + len;
             match side {
                 -1 => {
@@ -109,6 +116,16 @@ mod tests {
                 let result = r.resize(edge, d, (100, 100));
                 assert_eq!(result, result.fit((100, 100)));
                 assert!(result.w >= 2 && result.h >= 2);
+            }
+        }
+    }
+    #[test]
+    fn resize_one_pixel_at_screen_edges() {
+        for (x, y) in [(0, 0), (3999, 2059)] {
+            let r = SnapRect { x, y, w: 1, h: 1 };
+            for e in EDGES {
+                let a = r.resize(e, [0, 0], (4000, 2060));
+                assert_eq!(a, a.fit((4000, 2060)));
             }
         }
     }

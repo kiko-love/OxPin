@@ -24,6 +24,10 @@ pub struct Config {
     pub run_after_boot: bool,
     /// 截图全局快捷键，如 `"F1"`、`"Ctrl+Shift+A"`。
     pub hotkey_capture: String,
+    pub hotkey_exceptions: String,
+    /// 兼容旧版显式开关，缺省时短暂预热后释放未使用的模型。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle_ocr: Option<bool>,
     /// 触发截图到冻结画面的延迟（毫秒）。
     pub capture_delay_ms: u32,
     /// 保存目录；`None` 时使用 `图片\OxPin`。
@@ -43,6 +47,8 @@ impl Default for Config {
             appearance: Appearance::System,
             run_after_boot: false,
             hotkey_capture: "F1".into(),
+            hotkey_exceptions: String::new(),
+            idle_ocr: None,
             capture_delay_ms: 0,
             save_dir: None,
             save_filename_template: "OxPin_$yyyy-MM-dd_HH-mm-ss$".into(),
@@ -109,6 +115,15 @@ pub fn render_filename(template: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_ocr_honors_legacy_choices() {
+        assert_eq!(parse_config("{}").unwrap().idle_ocr, None);
+        for value in [false, true] {
+            let raw = serde_json::json!({"idleOcr":value}).to_string();
+            assert_eq!(parse_config(&raw).unwrap().idle_ocr, Some(value));
+        }
+    }
 
     #[test]
     fn default_config_serializes_roundtrip() {

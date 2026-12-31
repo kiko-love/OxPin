@@ -65,7 +65,7 @@ pub fn capture_desktop() -> Result<(BgraFrame, crate::Screen), CaptureError> {
     let frame = capture_region(desktop)?;
     Ok((frame, desktop))
 }
-fn capture_region(area: crate::Screen) -> Result<BgraFrame, CaptureError> {
+pub fn capture_region(area: crate::Screen) -> Result<BgraFrame, CaptureError> {
     // SAFETY: this scope owns the DC and releases it on this thread.
     let desktop = Resources {
         screen: unsafe { GetDC(None) },

@@ -94,14 +94,42 @@ fn handle_finish(
         .crop()
         .ok_or_else(|| anyhow::anyhow!("选区超出捕获帧范围"))?;
 
+    // Only keep the cropped, non-sensitive base for editable in-memory pins.
+    let layers = (finish.action == oxpin_ui::FinishAction::Pin
+        && !finish.annotations.is_empty()
+        && !finish.annotations.iter().any(|a| {
+            matches!(
+                a.tool,
+                oxpin_annotate::Tool::Redact
+                    | oxpin_annotate::Tool::Mosaic
+                    | oxpin_annotate::Tool::Blur
+            )
+        }))
+    .then(|| crop.clone());
     // 标注合成（裁剪本地物理坐标，缩放 1.0）。
     if !finish.annotations.is_empty() {
         compose(&mut crop.rgba, crop.width, crop.height, &finish.annotations);
     }
 
     match finish.action {
+        oxpin_ui::FinishAction::Long(area, horizontal) => {
+            let _ = ui.try_send(UiEvent::Long(crop, area, horizontal));
+        }
+        oxpin_ui::FinishAction::Translate(at) => {
+            let _ = ui.try_send(UiEvent::Translate(crop, at));
+        }
+        oxpin_ui::FinishAction::Inspect(page) => {
+            let _ = ui.try_send(UiEvent::Inspect(crop, page));
+        }
+        oxpin_ui::FinishAction::Preview => {
+            let _ = ui.try_send(UiEvent::Preview(crop));
+        }
         oxpin_ui::FinishAction::Pin => {
-            let _ = ui.try_send(UiEvent::Pin(crop));
+            let event = match layers {
+                Some(base) => UiEvent::PinLayers(crop, base, finish.annotations.clone()),
+                None => UiEvent::Pin(crop),
+            };
+            let _ = ui.try_send(event);
         }
         oxpin_ui::FinishAction::Save => {
             let cfg = config.read().unwrap_or_else(|p| p.into_inner()).clone();

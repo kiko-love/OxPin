@@ -1,4 +1,5 @@
 //! 离线文字识别。只接受用户选区，不读取桌面，不上传图片。
+pub mod layout;
 mod mobile;
 use image::{GrayImage, imageops};
 use windows::{
@@ -162,7 +163,11 @@ fn read_lines(engine: &OcrEngine, image: &GrayImage) -> windows::core::Result<St
     Ok(output.join("\n"))
 }
 
-/// 快捷识字开始时在后台调用，与框选并行。未安装模型时不做下载。
+/// 后台用空白样本初始化 Windows ML，不读取桌面或联网。
+pub fn prime(resident: bool) {
+    mobile::prime(resident)
+}
+/// 快捷识字开始时与框选并行。
 pub fn preload() {
     mobile::preload();
 }

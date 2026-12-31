@@ -26,7 +26,9 @@ use std::{
 };
 
 type Register = Box<dyn Fn(&str) -> Result<(), String>>;
+type Rules = Box<dyn Fn(&str, &str) -> Result<(), String>>;
 pub struct SettingsDeps {
+    pub apply_rules: Rules,
     pub pin_hotkey: bool,
     pub hide_hotkey: bool,
     pub text_hotkey: Option<&'static str>,
@@ -40,6 +42,7 @@ pub struct SettingsWindow {
     deps: Rc<SettingsDeps>,
     events: async_channel::Sender<UiEvent>,
     dir: Entity<InputState>,
+    exceptions: Entity<InputState>,
     template: Entity<InputState>,
     recorder: FocusHandle,
     recording: bool,
@@ -79,6 +82,11 @@ impl SettingsWindow {
                         .unwrap_or_default(),
                 )
         });
+        let exceptions = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Code.exe=F1,F3; game.exe")
+                .default_value(cfg.hotkey_exceptions)
+        });
         let template =
             cx.new(|cx| InputState::new(window, cx).default_value(cfg.save_filename_template));
         cx.subscribe_in(&template, window, |_, _, _: &InputEvent, _, cx| cx.notify())
@@ -102,6 +110,7 @@ impl SettingsWindow {
             events,
             dir,
             template,
+            exceptions,
             recorder,
             autostart,
             recording: false,
@@ -212,6 +221,8 @@ impl SettingsWindow {
         }
         self.dir
             .update(cx, |input, cx| input.set_value("", window, cx));
+        self.exceptions
+            .update(cx, |input, cx| input.set_value("", window, cx));
         self.template.update(cx, |input, cx| {
             input.set_value(defaults.save_filename_template, window, cx)
         });
@@ -250,6 +261,7 @@ impl SettingsWindow {
 impl Render for SettingsWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = Settings::new("oxpin-settings")
+            .header_style(&StyleRefinement::default().text_size(px(16.)).px_5())
             .sidebar_width(px(204.))
             .sidebar_size_range(px(178.)..px(272.))
             .with_group_variant(GroupBoxVariant::Outline)
@@ -260,15 +272,7 @@ impl Render for SettingsWindow {
             .text_color(cx.theme().foreground)
             .track_focus(&self.recorder)
             .on_key_down(cx.listener(Self::on_key))
-            .child(
-                TitleBar::new().child(
-                    h_flex()
-                        .gap_2()
-                        .child(Icon::new(Glyph::ScanLine).text_color(cx.theme().primary))
-                        .child(div().font_semibold().child("OxPin"))
-                        .child(div().text_color(cx.theme().muted_foreground).child("设置")),
-                ),
-            )
+            .child(crate::theme::title("设置", cx))
             .child(div().flex_1().min_h_0().child(settings))
     }
 }

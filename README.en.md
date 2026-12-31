@@ -1,8 +1,8 @@
-# ![OxPin highlighting a mountain cabin in a travel journal](docs/images/hero.webp)
+# ![OxPin selecting a travel poster with OCR, translation and copy controls below the selection](docs/images/hero.png)
 
 <div align="center">
 
-**Screen capture, floating pins, annotation and on-device OCR for Windows**
+**Capture and pin anything on Windows. Copy text, extract a table, or put a translation back where you found it.**
 
 [![Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#build-from-source)
@@ -12,27 +12,32 @@
 
 [简体中文](README.md) · English
 
-**[Download for Windows x64 ↓](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip)** · [v0.2.0 preview](https://github.com/kiko-love/OxPin/releases/tag/v0.2.0) · [Quick start](#quick-start) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md) · [Contribute](CONTRIBUTING.md)
+[Get OxPin](#get-oxpin) · [Quick start](#quick-start) · [Selection assistant](#selection-assistant) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md)
 
 </div>
 
 ## Get OxPin
 
-OxPin runs on Windows x64 with a Simplified Chinese interface. The [v0.2.0 portable ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip) (27.8 MiB) includes a Chinese and English OCR model. You can download it without signing in. This preview is unsigned. Check the ZIP against its [SHA-256 checksum](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip.sha256) before running the app.
+OxPin runs on Windows x64 with a Simplified Chinese interface. Capture, annotation, pins, OCR and table extraction work offline without an account. Translation and custom actions use a local or remote model of your choice.
 
-Extract the entire portable ZIP and keep the `models` folder beside `OxPin.exe`. Run `OxPin.exe` and right-click its tray icon for settings, active shortcuts or the exit command.
+| Version | How to get it |
+| --- | --- |
+| **v0.5.0 · unreleased, on main** | The version pictured below. Sign in to GitHub, open the latest successful `main` run in [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain) and download `OxPin-windows-x64` under **Artifacts**. Extract it once to get the portable ZIP and checksum, or [build from source](#build-from-source). |
+| **v0.2.0 · public preview** | [Portable ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip.sha256) · [Release notes](https://github.com/kiko-love/OxPin/releases/tag/v0.2.0). Includes capture, pins, annotation and Chinese and English OCR. Scrolling capture and the selection assistant require the newer build. |
 
-If Windows reports a missing `VCRUNTIME140.dll`, install Microsoft's [Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) and try again.
+Extract the entire portable ZIP. Keep the `models` folder next to `OxPin.exe`. Run the executable and right-click the tray icon to open settings or quit.
 
 <details>
-<summary>Check the portable ZIP's SHA-256</summary>
+<summary>Verify the download and troubleshoot startup</summary>
 
-Open PowerShell in the folder containing the ZIP and checksum. The hashes in these two outputs should match.
+The Windows binaries are unsigned. Run these commands in PowerShell in the directory containing the ZIP and checksum. Compare the SHA-256 values for the same filename.
 
 ```powershell
 Get-FileHash .\OxPin-*-windows-x64.zip -Algorithm SHA256
 Get-Content .\OxPin-*-windows-x64.zip.sha256
 ```
+
+If Windows reports a missing `VCRUNTIME140.dll`, install the [Microsoft Visual C++ v14 runtime for x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170). If another app uses `F1`, OxPin tries alternatives such as `Ctrl+Alt+O`. Find the active shortcut in 设置 → 截图.
 
 </details>
 
@@ -40,52 +45,85 @@ Get-Content .\OxPin-*-windows-x64.zip.sha256
 
 | Task | Default shortcut |
 | --- | --- |
-| Capture and copy | Press `F1`, click a control or drag a region, then double-click the selection |
-| Copy text directly | Press `Ctrl+Alt+T` and drag over the text |
-| Pin a selection or clipboard content | `F3` |
-| Show or hide all pins | `Ctrl+Shift+F3` |
-| Cancel capture | `Esc` |
+| Copy a screenshot | Press `F1`, click a control or drag a rectangle, then double-click the selection or press `Ctrl+C` |
+| Save an image | Press `Enter` to save a PNG. OxPin also copies it by default |
+| Copy text in one step | Press `Ctrl+Alt+T` and drag over text. Release to recognize and copy |
+| Pin a reference | Press `P` or `F3` on a selection. Outside capture, `F3` pins a clipboard image, text or color value |
+| Hide or show all pins | `Ctrl+Shift+F3` |
+| Go back or exit | `Esc` |
 
-### Capture a single chart
+### Select a button, card or window
 
-Hover over a chart. OxPin looks for the control under the pointer first, then fills in its parent regions. Scroll up to expand the selection to a container or the whole window. Scroll down to narrow it, then click to confirm. Drag to select custom-drawn controls that don't expose accessibility information. The preview keeps the original brightness across the screen.
+The blue outline follows the control under the pointer without dimming the screen. Scroll up to expand the selection to a parent and down to narrow it. Drag freely across monitors when a custom control is unavailable. Use `Tab` to switch snapping modes, `R` to restore the last region and `F5` to refresh.
 
-![The selection follows the page views chart, leaving the adjacent traffic sources out](docs/images/snap.webp)
+<details>
+<summary>Precise selection, annotation and pin shortcuts</summary>
 
-Select across monitors. Drag a handle to resize, hold Space and drag to move, or use arrow keys to nudge by one physical pixel. Hold Ctrl or Shift with an arrow to expand or shrink that edge. Click the size label and type `1280x720`. Use `Tab` to toggle window snapping, `R` to recall a region, `F5` to refresh, `I` for the color picker and `C` to copy a HEX value.
+| Task | Controls |
+| --- | --- |
+| Adjust a region | Drag any of eight handles or hold Space and drag to move. Arrow keys move one physical pixel. Hold `Ctrl` to expand an edge or `Shift` to shrink it. Click the size label to enter dimensions like `1280x720` |
+| Sample a color | Hover and press `C` to copy HEX. Press `I` to toggle the color picker |
+| Annotate | `T` for text, `Ctrl+Enter` to apply, double-click to edit. `N` numbers items, `A` draws arrows, `B` draws freehand and `M` pixelates. Other tools include a highlighter, blur, magnifier, spotlight and ruler |
+| Edit an object | Press `V` to select, then drag or use the arrow keys. `Ctrl+D` duplicates, `[` / `]` change stacking order, `Delete` removes, `Ctrl+Z` undoes and `Ctrl+Y` redoes |
+| Adjust a pin | Scroll to zoom, hold `Ctrl` while scrolling to adjust opacity, double-click for a thumbnail. `0` resets size, `L` locks position and `T` enables click-through. Restore pointer access from the tray. Press Space to annotate again and `P` to create a new pin |
+| Organize pins | Shift-drag a cropped copy or Ctrl-click multiple pins to move them together. `1`–`9` assign groups, `A` arranges, `U` restores the previous layout and `H` isolates the current pin |
+| Work from a pin | `E` copies text, `F` selects words, `G` opens tables, `D` redacts, `R` translates and `Y` opens chat. `Ctrl+C` copies the image, `Ctrl+S` saves it and `Esc` closes the pin |
 
-### Point out a deadline
+Set per-app shortcut exclusions such as `Code.exe=F1,F3; game.exe` in 设置 → 截图. Choose light, dark or system colors under 外观. Snapping depends on app accessibility support. The combined desktop must fit within 16,384 pixels on each axis and 100 million pixels in total.
 
-Highlight a task, draw a box around the deadline and add an arrow. Adjust the color and stroke width in the toolbar. Press `Ctrl+Z` to undo. Double-click the selection or press `Ctrl+C` to copy. `Enter` saves a PNG and also copies it by default.
+</details>
 
-![A highlighted task and a red arrow pointing to a deadline on a dark project board](docs/images/markup.webp)
+### Copy details from a ticket
 
-Use `T` for text, `Ctrl+Enter` to confirm, `N` to number steps and `V` to select annotations. Move them with arrows, duplicate with `Ctrl+D`, change stacking order with `[` and `]` or press `Delete`. The additional tools include a ruler, spotlight and magnification.
+Select the ticket and click 识字 or press `E`. Edit the text on the right, then press `Ctrl+Enter` to copy everything or `Ctrl+C` to copy selected lines. Press `Esc` to return. To read a single QR code or barcode, include the surrounding margin and press `Q`. Links never open automatically.
 
-### Keep a reference on top
+![Boarding pass and editable text recognized locally by OxPin](docs/images/ocr.png)
 
-Press `P` or `F3` to pin a selection. Outside capture, `F3` pins an image, text or a hex color from the clipboard. Drag to move, scroll to zoom, Ctrl-scroll for opacity or double-click for a thumbnail. Use `L` to lock, `T` for click-through, and the tray to restore mouse input. Assign groups with `1`–`9` and arrange from the tray. Press `Ctrl+Shift+F3` to toggle all pins.
+The portable ZIP includes [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) for Chinese and English. Complex layouts may fall back to Windows OCR with the relevant language pack. Verify column order, amounts and IDs. Choose on-demand, balanced (default) or resident model loading in 设置 → 截图 → 识字加速.
 
-Press Space to annotate a flattened pin and `P` to create a new one. Use `E` to copy recognized text, `Ctrl+C` to copy the image, `Ctrl+S` to save or `Esc` to close.
+### Save a long page as a multipage PDF
 
-### Copy event details from a ticket
+Before annotating, select the content without floating controls or scrollbars. Press `J` for vertical capture or `Shift+J` for horizontal capture. Scroll manually or use automatic scrolling. Scroll back or adjust the seam if animation or repeated content interrupts stitching.
 
-Press `E` over a control or after selecting a region to review the recognized text. Copy a few lines or press `Ctrl+Enter` to copy everything. Press `Esc` to return to the selection and again to cancel. Use `Ctrl+Shift+C` during capture to skip the review step.
+Choose 完成并导出 or press `O` on a regular selection. Press `1`, `2` or `3` for PNG, JPEG or image-only PDF. Preview JPEG quality changes, or click the PDF preview to add or remove page breaks. Press `Enter` to save.
 
-![A workshop ticket beside the editable text recognized by Windows OCR](docs/images/ocr.webp)
+![Dark export preview showing a chart, JPEG quality and file size](docs/images/export.png)
 
-Use `Ctrl+Alt+T` to select text and copy it. The portable package runs [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) locally for short lines and simple text blocks. Complex layouts fall back to Windows OCR with the installed language packs. During capture, OCR reads the selection with solid redactions applied. Blur, mosaic and other marks leave the underlying text available to OCR. Screenshots and recognition stay on your device. The system clipboard and synced folders may retain copies. See [Privacy](PRIVACY.md) for storage locations and removal.
+<sub>Scrolling capture supports one stitch undo and a 224 MiB pixel buffer. Above 96 MiB, save directly to PNG or PDF. Preview exports are separate from regular screenshot history.</sub>
 
-### Customize the shortcuts and theme
+## Selection assistant
 
-Open settings (设置) from the tray to select a light, dark or system theme. If `F1` is taken, OxPin tries alternatives such as `Ctrl+Alt+O`. Check the 截图 page for the active shortcut, capture delay and a button to start OCR when its global shortcut is unavailable.
+### Extract data from a report
 
-![Capture preferences in dark mode and general settings in light mode](docs/images/themes.webp)
+Press `G` or choose 工具 → 识别表格. Hover over a cell to locate its source. Adjust column guides before editing individual cells. Merge or split cells, copy a table or Markdown, or export to Excel. For just a few phrases, press `L` to select text directly on the image.
 
-<sub>The example pages, data and ticket are fictional. The landscape is AI-generated. OxPin rendered the selection, annotations, toolbar and settings offscreen. Windows OCR read the ticket.</sub>
+![The Desktop, Mobile and Web rows of a chart converted to an editable two-column table](docs/images/table.png)
 
-> [!NOTE]
-> The current build targets Windows x64, uses a Simplified Chinese interface and captures across displays up to 16,384 pixels per axis and 100 million pixels total. The first recognition loads the model for reuse. Windows OCR needs an installed recognition language. Check small text, numbers and icons before sharing.
+> [!IMPORTANT]
+> Press `D` to review suggested redactions, add missing regions and verify the redacted copy. Capture OCR respects solid redaction. Blur and mosaic can leave text readable. See [Privacy](PRIVACY.md).
+
+### Translate in place
+
+After configuring a model, press `F`, choose a language and glossary, and review the request before sending. Hold Space to compare with the original, click a translation to edit it or retranslate selected passages. Copy, export or pin the translated image over the source. Complex textures may show artifacts. Where space or contrast is insufficient, OxPin keeps the original text.
+
+![A local Qwen model translating a quarterly report into Chinese, with editable source and translation pairs](docs/images/translate.png)
+
+### Save frequent tasks as actions
+
+Press `Y` to ask a question, extract code, explain an error or organize tasks. Bind custom prompts to `Ctrl+1` through `Ctrl+9` inside the assistant. Share actions as JSON. Imported actions start as drafts for review.
+
+![Custom shortcuts and suggested actions in the dark selection assistant](docs/images/actions.png)
+
+<details>
+<summary>Connect a local model or your preferred service</summary>
+
+1. Open 设置 → 截图 → AI 模型与动作 → 配置模型. Choose a preset or enter an OpenAI-compatible base URL (often ending in `/v1`) and model ID. Claude also supports the native Messages API. Local-only mode restricts addresses to loopback.
+2. Use the dedicated key field backed by Windows Credential Manager. Save and test the connection. Select models by task and turn off streaming if needed. Translation requires segment-level JSON. Enable vision to attach images.
+3. Check the destination, text, history and attachments before sending. Selecting words only limits the text input. An attached original image includes the whole selection. Local proxies can forward data and providers may charge for requests. Capture, OCR and table extraction work without AI.
+
+</details>
+
+<sub>Captured from OxPin on Windows virtual machines using a fictional poster, ticket and report. The translation example uses a locally running Qwen model.</sub>
 
 ## Build from source
 
@@ -104,8 +142,6 @@ Run `./scripts/Build-Portable.ps1` in PowerShell 7 to build a ZIP with the execu
 Saved images go to the OxPin folder in Pictures by default. You can change the location on the 保存 page.
 
 ## Project
-
-To try unreleased changes, sign in to GitHub and open the latest successful `main` run in [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain). Download `OxPin-windows-x64` under **Artifacts** and extract it to get the portable ZIP and checksum.
 
 [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](SECURITY.md)
 

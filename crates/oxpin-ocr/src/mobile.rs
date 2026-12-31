@@ -4,7 +4,7 @@
 use image::{GrayImage, imageops};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use windows::{
     AI::MachineLearning::{
         LearningModel, LearningModelBinding, LearningModelDevice, LearningModelDeviceKind,
@@ -22,7 +22,10 @@ const LABEL_HASH: &str = "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06
 const HEIGHT: u32 = 48;
 const MAX_WIDTH: u32 = 1536;
 const MAX_LINES: usize = 6;
-static READER: OnceLock<Option<Reader>> = OnceLock::new();
+static READER: OnceLock<Option<Arc<Reader>>> = OnceLock::new();
+// An OCR request arriving during a transient warmup adopts that same session.
+// The weak reference alone never keeps an unused model resident.
+static STARTING: Mutex<Weak<Reader>> = Mutex::new(Weak::new());
 
 fn model_dir() -> Option<PathBuf> {
     #[cfg(test)]
@@ -169,8 +172,82 @@ impl Reader {
         if values.GetMany(0, &mut data).ok()? as usize != count {
             return None;
         }
-        decode(&data, &self.labels)
+        decode(&data, &self.labels).map(|text| restore_spacing(src, text))
     }
+}
+
+// Only restore missing separators when the pixels contain a real gap.
+// CTC frequently drops a space at a script boundary. Character weights
+// estimate its location, while the source image decides whether it exists.
+fn restore_spacing(src: &GrayImage, text: String) -> String {
+    let cjk = |c: char| matches!(c, '\u{3400}'..='\u{9fff}');
+    if !text.chars().any(cjk) || !text.chars().any(|c| c.is_ascii_alphanumeric()) {
+        return text;
+    }
+    let weight = |c: char| -> f32 {
+        match c {
+            ' ' => 0.33,
+            'i' | 'l' | 'I' | 't' | 'j' | '.' | ':' | ',' | '!' => 0.3,
+            'w' | 'm' | 'W' | 'M' | '@' => 0.9,
+            'A'..='Z' => 0.68,
+            _ if c.is_ascii() => 0.56,
+            _ => 1.,
+        }
+    };
+    let total = text.chars().map(weight).sum::<f32>();
+    let mut columns = vec![false; src.width() as usize];
+    let (mut top, mut bottom) = (src.height(), 0);
+    let paper = src[(0, 0)][0];
+    for (x, y, p) in src.enumerate_pixels() {
+        if p[0].abs_diff(paper) > 38 {
+            columns[x as usize] = true;
+            top = top.min(y);
+            bottom = bottom.max(y + 1);
+        }
+    }
+    let height = bottom.saturating_sub(top);
+    if height < 8 {
+        return text;
+    }
+    let Some(left) = columns.iter().position(|&v| v) else {
+        return text;
+    };
+    let right = columns.iter().rposition(|&v| v).unwrap_or(left);
+    let mut output = String::new();
+    let mut x = 0.;
+    let mut prev = ' ';
+    let mut consumed = left;
+    for c in text.chars() {
+        let switch = (cjk(prev) && c.is_ascii_alphanumeric())
+            || ((prev.is_ascii_alphanumeric() || matches!(prev, '%' | ')')) && cjk(c));
+        let word = (prev.is_ascii_alphabetic() && c.is_ascii_digit())
+            || (prev.is_ascii_digit() && c.is_ascii_alphabetic())
+            || (prev.is_ascii_alphanumeric() && c == '(');
+        if switch || word {
+            let center = left as f32 + x / total * (right - left) as f32;
+            let near = height as f32 * 0.55;
+            let min_gap = height as f32 * if switch { 0.26 } else { 0.34 };
+            let mut gap = 0;
+            for (i, &ink) in columns.iter().enumerate().take(right + 1).skip(consumed) {
+                if ink {
+                    if gap as f32 >= min_gap
+                        && ((i as f32 - gap as f32 * 0.5) - center).abs() <= near
+                    {
+                        output.push(' ');
+                        consumed = i;
+                        break;
+                    }
+                    gap = 0;
+                } else {
+                    gap += 1
+                }
+            }
+        }
+        output.push(c);
+        prev = c;
+        x += weight(c);
+    }
+    output
 }
 
 fn decode(values: &[f32], labels: &[String]) -> Option<String> {
@@ -282,10 +359,36 @@ fn bands(image: &GrayImage) -> Option<Vec<Band>> {
     Some(output)
 }
 
-fn reader() -> Option<&'static Reader> {
-    READER.get_or_init(|| Reader::load(&model_dir()?)).as_ref()
+fn acquire() -> Option<Arc<Reader>> {
+    let mut slot = STARTING.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(shared) = slot.upgrade() {
+        return Some(shared);
+    }
+    let shared = Arc::new(Reader::load(&model_dir()?)?);
+    *slot = Arc::downgrade(&shared);
+    Some(shared)
 }
 
+fn reader() -> Option<&'static Reader> {
+    READER.get_or_init(acquire).as_deref()
+}
+
+/// Exercise WinML on a synthetic image only. Balanced startup drops the
+/// temporary CPU model once the cold OS libraries and kernels are ready.
+pub(super) fn prime(resident: bool) {
+    if READER.get().is_some() {
+        return;
+    }
+    // SAFETY: WinRT is balanced on this worker.
+    if unsafe { super::RoInitialize(super::RO_INIT_MULTITHREADED) }.is_ok() {
+        let _guard = super::Apartment;
+        let Some(temporary) = acquire() else { return };
+        if resident {
+            READER.get_or_init(|| Some(temporary.clone()));
+        }
+        let _ = temporary.line(&GrayImage::new(320, HEIGHT));
+    }
+}
 pub(super) fn preload() {
     if READER.get().is_some() {
         return;
@@ -298,6 +401,26 @@ pub(super) fn preload() {
     }
 }
 
+pub(super) fn located(gray: &GrayImage) -> Option<Vec<super::layout::Block>> {
+    use super::layout::{Area, Block};
+    let mut result = vec![];
+    for b in bands(gray)? {
+        let area = Area {
+            x: b.left,
+            y: b.top,
+            w: b.right - b.left,
+            h: b.bottom - b.top,
+        };
+        if area.h == 0 || area.w > 2048 {
+            continue;
+        }
+        let src = imageops::crop_imm(gray, area.x, area.y, area.w, area.h).to_image();
+        if let Some(text) = reader()?.line(&src) {
+            result.push(Block { area, text });
+        }
+    }
+    Some(result)
+}
 pub(super) fn recognize(gray: &GrayImage) -> Option<String> {
     if gray.width() > 2048 || gray.height() > 420 || gray.width() < 8 || gray.height() < 6 {
         return None;
@@ -316,6 +439,25 @@ pub(super) fn recognize(gray: &GrayImage) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spacing_requires_a_visible_gap_and_preserves_identifiers() {
+        let mut img = GrayImage::new(70, 20);
+        for y in 2..18 {
+            for x in 2..68 {
+                img[(x, y)][0] = 255
+            }
+        }
+        let raw = "工单ID00123".to_owned();
+        assert_eq!(restore_spacing(&img, raw.clone()), raw);
+        for y in 2..18 {
+            for x in 22..28 {
+                img[(x, y)][0] = 0
+            }
+        }
+        assert_eq!(restore_spacing(&img, raw), "工单 ID00123");
+        assert_eq!(restore_spacing(&img, "ID00123".to_owned()), "ID00123");
+        assert_eq!(restore_spacing(&img, "0128.60".to_owned()), "0128.60");
+    }
     #[test]
     fn ctc_collapses_repeats_preserves_blank_separated_letters_and_rejects_noise() {
         let dict = vec![String::new(), "中".into(), "a".into()];

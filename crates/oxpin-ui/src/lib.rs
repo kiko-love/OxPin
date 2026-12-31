@@ -1,7 +1,10 @@
 //! Kit 窗口与宿主的事件桥。主线程只消费事件，捕获、UIA 和图片导出均不在此阻塞。
+mod insight;
+pub use insight::Page;
 mod overlay;
 mod pin;
 mod settings;
+mod studio;
 mod theme;
 
 use gpui_kit::component::{self, WindowExt, notification::Notification};
@@ -54,9 +57,25 @@ pub enum UiEvent {
     Prepare,
     Refresh,
     Pin(oxpin_capture::CaptureFrame),
+    PinAt(oxpin_capture::CaptureFrame, [i32; 2]),
+    Translate(oxpin_capture::CaptureFrame, [i32; 2]),
+    Models,
+    PinLayers(
+        oxpin_capture::CaptureFrame,
+        oxpin_capture::CaptureFrame,
+        Vec<oxpin_annotate::Annotation>,
+    ),
+    Long(oxpin_capture::CaptureFrame, oxpin_capture::Screen, bool),
+    Inspect(oxpin_capture::CaptureFrame, Page),
+    Preview(oxpin_capture::CaptureFrame),
+    Export(oxpin_output::Document),
     PinClipboard,
     Pins(PinCommand),
-    EditPin(Arc<gpui_kit::RenderImage>, (u32, u32)),
+    EditPin(
+        Arc<gpui_kit::RenderImage>,
+        (u32, u32),
+        Vec<oxpin_annotate::Annotation>,
+    ),
     Capture(Instant),
     CaptureText(Instant),
     Frame(BgraFrame, CaptureTiming),
@@ -124,6 +143,69 @@ async fn prepare(
         .ok()
 }
 
+fn monitor_settings(
+    cx: &mut App,
+    config: Arc<RwLock<Config>>,
+    deps: Rc<SettingsDeps>,
+    events: async_channel::Sender<UiEvent>,
+) {
+    cx.spawn(async move |cx| {
+        let start = Instant::now();
+        let mut warmed = None;
+        let mut active = false;
+        let mut warned = false;
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(if active {
+                    120
+                } else {
+                    650
+                }))
+                .await;
+            let (rules, idle) = {
+                let cfg = config.read().unwrap_or_else(|p| p.into_inner());
+                (cfg.hotkey_exceptions.clone(), cfg.idle_ocr)
+            };
+            let resident = idle == Some(true);
+            if idle != Some(false)
+                && !warmed.is_some_and(|full| full || !resident)
+                && start.elapsed().as_millis() >= 1800
+            {
+                // Avoid tying up the capture or UI executors during the cold WinML load.
+                warmed = Some(resident);
+                let _ = std::thread::Builder::new()
+                    .name("oxpin-ocr-prepare".into())
+                    .spawn(move || oxpin_ocr::prime(resident));
+            }
+            if !active && rules.is_empty() {
+                continue;
+            }
+            let exe = if rules.is_empty() {
+                String::new()
+            } else {
+                cx.background_executor()
+                    .spawn(async { oxpin_system::hotkey::foreground_exe().unwrap_or_default() })
+                    .await
+            };
+            match (deps.apply_rules)(&rules, &exe) {
+                Ok(()) => {
+                    active = !rules.is_empty();
+                    warned = false;
+                }
+                Err(err) => {
+                    active = true;
+                    if !warned {
+                        let _ = events
+                            .try_send(UiEvent::Error(format!("无法切换快捷键，正在重试 · {err}")));
+                        warned = true;
+                    }
+                }
+            }
+        }
+    })
+    .detach()
+}
+
 pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels) {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
@@ -135,7 +217,14 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                 config.read().unwrap_or_else(|p| p.into_inner()).appearance,
                 cx,
             );
+            // Pay DirectWrite fallback initialization before the first live
+            // overlay. No input, desktop pixels or screenshot cache involved.
+            cx.text_system().prewarm_fonts(&[
+                gpui_kit::font("Microsoft YaHei UI"),
+                gpui_kit::font("Segoe UI"),
+            ]);
             let deps = Rc::new(deps);
+            monitor_settings(cx, config.clone(), deps.clone(), channels.events.clone());
             let mut settings: Option<AnyWindowHandle> = None;
             let mut overlay: Option<WeakEntity<OverlayWindow>> = None;
             let mut pending = false;
@@ -150,9 +239,94 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
             cx.spawn(async move |cx| {
                 while let Ok(event) = channels.inbox.recv().await {
                     match event {
+                        UiEvent::Long(frame, area, horizontal) => {
+                            if let Err(e) = studio::scroll::open(
+                                frame,
+                                area,
+                                horizontal,
+                                channels.events.clone(),
+                                cx,
+                            )
+                            .await
+                            {
+                                let _ = channels.events.try_send(UiEvent::Error(e));
+                            }
+                        }
+                        UiEvent::Models | UiEvent::Translate(..) | UiEvent::Inspect(..) => {
+                            let (frame, page, at) = match event {
+                                UiEvent::Models => (
+                                    oxpin_capture::CaptureFrame {
+                                        width: 1,
+                                        height: 1,
+                                        rgba: vec![255; 4],
+                                    },
+                                    Page::Models,
+                                    None,
+                                ),
+                                UiEvent::Translate(f, a) => (f, Page::Translate, Some(a)),
+                                UiEvent::Inspect(f, p) => (f, p, None),
+                                _ => continue,
+                            };
+                            let cfg = config.read().unwrap_or_else(|p| p.into_inner()).clone();
+                            let tx = channels.events.clone();
+                            cx.spawn(async move |cx| {
+                                if let Err(e) =
+                                    insight::open(frame, page, at, cfg, tx.clone(), cx).await
+                                {
+                                    let _ = tx.try_send(UiEvent::Error(e));
+                                }
+                            })
+                            .detach();
+                        }
+                        UiEvent::Preview(frame) => {
+                            let event = match cx
+                                .background_executor()
+                                .spawn(async move { oxpin_output::Document::new(frame) })
+                                .await
+                            {
+                                Ok(doc) => UiEvent::Export(doc),
+                                Err(e) => UiEvent::Error(e),
+                            };
+                            let _ = channels.events.try_send(event);
+                        }
+                        UiEvent::Export(doc) => {
+                            let cfg = config.read().unwrap_or_else(|p| p.into_inner()).clone();
+                            if let Err(e) = studio::open(doc, cfg, cx).await {
+                                let _ = channels.events.try_send(UiEvent::Error(e));
+                            }
+                        }
+                        UiEvent::PinAt(frame, at) => {
+                            pins.open(
+                                frame,
+                                None,
+                                Some(at),
+                                channels.events.clone(),
+                                channels.finish.clone(),
+                                cx,
+                            )
+                            .await;
+                        }
                         UiEvent::Pin(frame) => {
-                            pins.open(frame, channels.events.clone(), channels.finish.clone(), cx)
-                                .await;
+                            pins.open(
+                                frame,
+                                None,
+                                None,
+                                channels.events.clone(),
+                                channels.finish.clone(),
+                                cx,
+                            )
+                            .await;
+                        }
+                        UiEvent::PinLayers(frame, base, items) => {
+                            pins.open(
+                                frame,
+                                Some((base, items)),
+                                None,
+                                channels.events.clone(),
+                                channels.finish.clone(),
+                                cx,
+                            )
+                            .await;
                         }
                         UiEvent::Pins(action) => pins.command(action, cx),
                         UiEvent::PinClipboard => {
@@ -166,7 +340,7 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 (channels.load_clipboard)();
                             }
                         }
-                        UiEvent::EditPin(image, size) => {
+                        UiEvent::EditPin(image, size, items) => {
                             if pending || overlay.as_ref().and_then(WeakEntity::upgrade).is_some() {
                                 continue;
                             }
@@ -175,7 +349,7 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 pin::board(image, size, desktop, pin::screen())
                             });
                             if let Some((frame, rect)) = task.await {
-                                editing = Some(rect);
+                                editing = Some((rect, items));
                                 pending = true;
                                 quick_text = false;
                                 pins.suspend(true, cx);
@@ -252,7 +426,7 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 let events = channels.events.clone();
                                 let pause = cx
                                     .background_executor()
-                                    .timer(std::time::Duration::from_millis(175));
+                                    .timer(std::time::Duration::from_millis(75));
                                 cx.background_executor()
                                     .spawn(async move {
                                         pause.await;
@@ -330,8 +504,9 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                     view.magnifier =
                                         config.read().unwrap_or_else(|p| p.into_inner()).magnifier;
                                     view.connect(channels.events.clone(), displays);
-                                    if let Some(rect) = pin_rect {
-                                        view.start_pin_editor(rect, window, cx)
+                                    if let Some((rect, items)) = pin_rect {
+                                        view.start_pin_editor(rect, window, cx);
+                                        view.restore_items(items, window.scale_factor(), cx);
                                     } else if let Some((_, at, regions)) = early {
                                         view.set_snap(at, regions, cx);
                                     }

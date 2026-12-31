@@ -1,8 +1,8 @@
-# ![OxPin · 在旅行手记上圈出山间木屋并用箭头指向它](docs/images/hero.webp)
+# ![OxPin · 在旅行海报上选取画面，识字、翻译和复制就在选区下方](docs/images/hero.png)
 
 <div align="center">
 
-**Windows 截图、贴图、标注与本地文字识别**
+**Windows 截图与贴图工具。框住一块屏幕，复制文字、提取表格，或把译文贴回原处。**
 
 [![Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#从源码运行)
@@ -12,91 +12,122 @@
 
 简体中文 · [English](README.en.md)
 
-**[下载 Windows x64 便携版 ↓](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip)** · [v0.2.0 公开测试版](https://github.com/kiko-love/OxPin/releases/tag/v0.2.0) · [快速上手](#快速上手) · [从源码运行](#从源码运行) · [隐私说明](PRIVACY.md) · [参与贡献](CONTRIBUTING.md)
+[获取 OxPin](#获取-oxpin) · [快速上手](#快速上手) · [选区助手](#选区助手) · [从源码运行](#从源码运行) · [隐私说明](PRIVACY.md)
 
 </div>
 
 ## 获取 OxPin
 
-OxPin 运行在 Windows x64 上，界面为简体中文。[v0.2.0 便携包](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip)（27.8 MiB）内置中英文识别模型，无需登录即可下载。此测试版尚未进行 Windows 代码签名，运行前可用 [SHA-256 校验文件](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip.sha256) 核对下载内容。
+OxPin 面向 Windows x64，界面为简体中文。截图、标注、贴图、识字和表格提取都能离线使用，无需账号。翻译和智能动作可以接入自己的本地或远程模型。
 
-完整解压便携包，保留 `OxPin.exe` 旁的 `models` 文件夹。运行 `OxPin.exe` 后，右键系统托盘中的 OxPin 图标可打开设置、查看快捷键或退出。
+| 版本 | 获取方式 |
+| --- | --- |
+| **v0.5.0 · 主分支，尚未发布** | 本页展示的版本。登录 GitHub，打开 [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain) 最近一次成功的 `main` 构建，在 **Artifacts** 下载 `OxPin-windows-x64`，解压一层得到便携包和校验文件。也可[从源码运行](#从源码运行)。 |
+| **v0.2.0 · 公开测试版** | [下载 Windows 便携包](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip.sha256) · [版本说明](https://github.com/kiko-love/OxPin/releases/tag/v0.2.0)。包含截图、贴图、标注和中英文 OCR，尚无长截图与选区助手。 |
 
-如果启动时提示缺少 `VCRUNTIME140.dll`，请安装微软提供的 [Visual C++ v14 运行库（x64）](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170) 后重试。
+完整解压便携包，保留 `OxPin.exe` 旁的 `models` 文件夹。运行后右键托盘图标打开设置或退出。
 
 <details>
-<summary>如何核对便携包的 SHA-256</summary>
+<summary>校验下载及处理启动问题</summary>
 
-在便携包和校验文件所在的目录打开 PowerShell，运行以下命令。两行输出的哈希值应一致。
+当前便携包尚未进行 Windows 代码签名。在 ZIP 和对应校验文件所在目录打开 PowerShell，运行以下命令并核对同一文件的 SHA-256。
 
 ```powershell
 Get-FileHash .\OxPin-*-windows-x64.zip -Algorithm SHA256
 Get-Content .\OxPin-*-windows-x64.zip.sha256
 ```
 
+如提示缺少 `VCRUNTIME140.dll`，请安装微软的 [Visual C++ v14 运行库（x64）](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)。若 `F1` 已被占用，OxPin 会尝试 `Ctrl+Alt+O` 等备用键。可从「设置 → 截图」查看或更换快捷键。
+
 </details>
 
 ## 快速上手
 
-| 想做什么 | 默认快捷键 |
+| 想做什么 | 默认操作 |
 | --- | --- |
-| 截图并复制 | `F1` 后单击控件或拖动框选，双击选区 |
-| 直接复制图片里的文字 | `Ctrl+Alt+T` 后框选，松手即识别 |
-| 把截图或剪贴板内容贴到桌面 | `F3` |
+| 截图并复制 | `F1` 后单击控件或拖动框选，双击选区或按 `Ctrl+C` |
+| 保存图片 | 选区内按 `Enter` 保存 PNG，默认同时复制 |
+| 一步提取文字 | `Ctrl+Alt+T` 后框选，松手即识别并复制 |
+| 把参考图贴到桌面 | 框选后按 `P` 或 `F3`。平时按 `F3` 可贴出剪贴板图片、文字或色值 |
 | 隐藏或显示全部贴图 | `Ctrl+Shift+F3` |
-| 退出截图 | `Esc` |
+| 返回或退出 | `Esc` |
 
-### 只截需要的那张图表
+### 选中一个按钮、一张卡片或整个窗口
 
-鼠标移到图表上，蓝框会先标出指针下的控件，再补全可切换的父级范围。向上滚动可以扩大到整张卡片或窗口，向下滚动缩小范围，单击确认。遇到无法识别的自绘控件，直接按住左键拖动框选。选区内外都保留原来的亮度。
+移动鼠标，蓝框会标出指针下的控件，选区内外保留原始亮度。向上滚动扩大到父级，向下滚动缩小范围。自绘控件无法识别时可直接拖动框选。支持跨屏框选，按 `Tab` 切换吸附方式，`R` 恢复上次范围，`F5` 刷新画面。
 
-![访问概览中，蓝色选框只选中左侧的浏览量趋势图，右侧流量来源不在选区内](docs/images/snap.webp)
-
-在多屏桌面上可跨屏框选。`Tab` 切换窗口与控件吸附，`R` 恢复上一次完成截图的范围，`F5` 重新取图。
+<details>
+<summary>精确选区、标注和贴图快捷键</summary>
 
 | 操作 | 方法 |
 | --- | --- |
-| 微调选区 | 拖动八个手柄缩放，按住空格拖动平移。方向键移动 1 个物理像素，配合 `Ctrl` 扩张对应边，配合 `Shift` 收缩 |
-| 输入尺寸 | 单击尺寸标签，输入 `1280x720` 后按回车 |
-| 取色 | 悬停时按 `C` 复制 HEX，`I` 切换取色模式。放大镜显示像素和桌面坐标 |
-| 放到桌面 | 选区确定后按 `P` 或 `F3`。退出截图后按 `F3` 可将剪贴板图片、文字或 `#RRGGBB` 贴到桌面 |
+| 调整范围 | 拖动八个手柄缩放，按住空格拖动平移。方向键移动 1 个物理像素，配合 `Ctrl` 扩张对应边，配合 `Shift` 收缩。单击尺寸标签可输入 `1280x720` |
+| 取色 | 悬停按 `C` 复制 HEX，`I` 切换取色模式。放大镜显示像素和坐标 |
+| 标注 | `T` 文字，`Ctrl+Enter` 确认，双击文字修改。`N` 编号，`A` 箭头，`B` 画笔，`M` 马赛克。更多工具提供荧光笔、模糊、局部放大、聚光灯和标尺 |
+| 编辑标注 | `V` 选择，拖动或用方向键移动。`Ctrl+D` 复制对象，`[` / `]` 调整层级，`Delete` 删除，`Ctrl+Z` 撤销，`Ctrl+Y` 重做 |
+| 操作贴图 | 滚轮缩放，`Ctrl+滚轮` 调透明度，双击缩成缩略图。`0` 恢复大小，`L` 锁定，`T` 穿透鼠标，托盘菜单可解除穿透。空格继续标注，`P` 创建新贴图 |
+| 整理参考图 | `Shift` 拖出裁剪副本，`Ctrl` 单击多选后一起移动。`1` 至 `9` 分组，`A` 排列，`U` 恢复排列，`H` 临时独显 |
+| 从贴图继续 | `E` 识字复制，`F` 选字，`G` 表格，`D` 遮盖，`R` 翻译，`Y` 提问。`Ctrl+C` 复制图片，`Ctrl+S` 保存，`Esc` 关闭 |
 
-### 标出需要同事确认的细节
+在「设置 → 截图」用 `Code.exe=F1,F3; game.exe` 这样的规则为指定应用让出快捷键。在「外观」切换浅色、深色或跟随系统。控件吸附取决于目标应用提供的辅助功能信息。虚拟桌面总宽和总高各不超过 16,384 像素，总面积不超过一亿像素。
 
-用荧光笔划出待办事项，再用矩形和箭头标出截止时间。工具栏可以调整颜色和线宽。按 `Ctrl+Z` 撤销，双击选区或按 `Ctrl+C` 复制，按 `Enter` 保存 PNG，默认同时复制。
+</details>
 
-![深色项目看板上用荧光笔划出核对安装包版本号的任务，红框与箭头标出今天 18 点的截止时间](docs/images/markup.webp)
+### 从票据里复制文字
 
-用 `T` 添加文字，`Ctrl+Enter` 确认，双击文字可修改。`N` 连续编号，`A` 画箭头，`B` 画笔，`M` 马赛克。更多工具包含直线、虚线、模糊、局部放大、聚光灯和标尺。按 `V` 选择标注，拖动或用方向键移动。`Ctrl+D` 复制对象，`[` / `]` 调整层级，`Delete` 删除，`Ctrl+Y` 重做。
+框选后点「识字」或按 `E`，在右侧校对文字，按 `Ctrl+Enter` 复制全部，或选中几行后按 `Ctrl+C`。按 `Esc` 回到选区。若只需识别单个二维码或条码，保留周围留白并按 `Q`，链接不会自动打开。
 
-### 边看参考图边工作
+![登机牌与 OxPin 的本地识字面板，可以在复制前校对行程](docs/images/ocr.png)
 
-贴图支持拖动贴边、滚轮缩放、`Ctrl+滚轮` 调透明度、双击缩成缩略图。`0` 恢复原始大小，`L` 锁定位置，`T` 开启鼠标穿透，托盘菜单可解除穿透。`1` 到 `9` 设置分组，托盘菜单可按组排列。`Ctrl+Shift+F3` 隐藏或显示全部贴图。
+便携包内置 [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) 中英文识别模型，复杂页面可回退到 Windows OCR，需安装对应语言包。多列文字、金额和编号请核对原图。「设置 → 截图 → 识字加速」提供按需、均衡和常驻三种模式，默认均衡。
 
-在贴图上按 `E` 识字并复制，`Ctrl+C` 复制图片，`Ctrl+S` 保存，`Esc` 关闭。空格打开已合成的图片继续标注，按 `P` 创建新贴图。要保留原有对象的可编辑状态，请在首次贴图前完成编辑。
+### 把长网页保存成分页 PDF
 
-### 复制票据里的时间和地点
+标注前框选正文，避开悬浮按钮和滚动条。按 `J` 纵向截取或 `Shift+J` 横向截取。可手动或自动滚动，反向滚动可退回。遇到重复背景或动画导致拼接暂停时，向回滚一点或拖动接缝微调。
 
-悬停或选中后按 `E`，也可以点击「提取文字」。在右侧校对识别结果，按 `Ctrl+Enter` 复制全部，或选中其中几行复制。按 `Esc` 返回选区，再按一次退出截图。无需校对时，截图中按 `Ctrl+Shift+C` 直接识别并复制。
+点「完成并导出」，普通选区可直接按 `O`。用 `1`、`2`、`3` 选择 PNG、JPEG 或 PDF。JPEG 可对照预览调整质量，图像 PDF 可单击添加或移除分页线，`Enter` 保存。
 
-![左侧是城市摄影工作坊的电子票，右侧是 Windows OCR 识别出的中英文活动信息，可直接编辑](docs/images/ocr.webp)
+![深色导出预览中核对图表、JPEG 质量和文件大小](docs/images/export.png)
 
-按 `Ctrl+Alt+T` 框选即可识字并复制。截图时，OxPin 先应用「纯色遮盖」，再在本机识别选区。便携包使用 [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) 识别中英文短句和简单段落，复杂页面回退到 Windows OCR。箭头、马赛克和模糊等效果不参与这一步。分享敏感内容前请用纯色遮盖并核对结果。复制后内容会进入系统剪贴板。详见[本地数据与隐私](PRIVACY.md)。
+<sub>长截图保留最近一次可撤销的拼接，像素缓存上限为 224 MiB。超过 96 MiB 时请直接保存 PNG 或 PDF。预览导出不写入常规截图历史。</sub>
 
-### 按自己的习惯设置
+## 选区助手
 
-在托盘菜单打开「设置」，可选择浅色、深色或跟随系统。如果 `F1` 被占用，OxPin 会尝试 `Ctrl+Alt+O` 等备用键。在「截图」页可以查看或更换截图热键、设置延迟。全局识字热键冲突时，仍可点击「提取文字」。
+### 从报表截图提取数据
 
-![深色截图设置和浅色系统设置，两种主题下的快捷键、截图延迟与自动复制选项](docs/images/themes.webp)
+框选报表，按 `G` 或选择「工具 → 识别表格」。悬停单元格对照原图，调整列线后再修订单元格。可合并、拆分、复制为表格或 Markdown，也能直接导出 Excel 文件。只要几段文字时按 `L` 在图中点选。
 
-<sub>演示使用虚构的网页、数据和票据，山景配图由 AI 生成。选框、工具栏、标注和设置页均由 OxPin 离屏渲染，票据文字由 Windows OCR 实际识别。</sub>
+![把图表中的 Desktop、Mobile 和 Web 三组数据识别为两列并导出 Excel](docs/images/table.png)
 
-> [!NOTE]
-> 当前版本面向 Windows x64，界面为简体中文，支持多显示器，桌面总宽和总高各不超过 16,384 像素，总面积不超过一亿像素。控件吸附取决于目标应用提供的辅助功能信息。首次识字需要加载模型，后续识别会复用它。Windows OCR 回退需要相应的系统识别语言包。小字、金额和编号请人工校对。
+> [!IMPORTANT]
+> 分享前可按 `D` 检查隐私候选，手动补选并核对遮盖副本。截图识字会应用「纯色遮盖」，马赛克和模糊下的文字仍可能被识别。详见[本地数据与隐私](PRIVACY.md)。
+
+### 把译文放回图片
+
+配置模型后按 `F` 打开原位翻译，指定目标语言和术语，核对请求后发送。按住空格看原图，点译文编辑，也可只选几段重译。结果可复制、导出或贴回桌面。复杂纹理可能残留痕迹，空间或对比度不足时会保留原文。
+
+![本机 Qwen 把季度报告译成简体中文，右侧逐段对照原文并编辑](docs/images/translate.png)
+
+### 把常用任务保存成智能动作
+
+按 `Y` 打开截图问答，提取代码、解释报错或整理待办。自定义提示词可以绑定 `Ctrl+1` 至 `Ctrl+9`，在助手中调用。支持用 JSON 分享动作，导入后先生成草稿，保存前可检查内容。
+
+![深色智能动作面板中有整理评审、生成周报等个人动作和内置建议](docs/images/actions.png)
+
+<details>
+<summary>接入本地模型或自选服务</summary>
+
+1. 在「设置 → 截图 → AI 模型与动作」点「配置模型」。选择预设或填写 OpenAI 兼容接口的根地址（通常包含 `/v1`）与模型 ID。Claude 可选原生 Messages 协议。仅使用本机服务时可限制为回环地址。
+2. 密钥请填入专用栏，由 Windows 凭据管理器保存。保存后测试连接。可按任务选模型，不支持流式输出时选择普通响应。翻译需要模型按段返回 JSON，发送图片需启用视觉能力。
+3. 发送前检查服务地址、文字、历史和附件。局部选字只限制文字输入，附加原图会发送整个选区。本机代理也可能转发请求，服务商可能收费。截图、OCR 和表格提取无需配置 AI。
+
+</details>
+
+<sub>以上画面由 Windows 虚拟机中的 OxPin 实际运行截取。海报、票据和报表使用虚构内容，翻译示例使用本机 Qwen 模型。</sub>
 
 ## 从源码运行
 
-准备 [Rustup](https://rustup.rs/) 的 MSVC 工具链、[Visual Studio C++ 生成工具](https://visualstudio.microsoft.com/visual-cpp-build-tools/)（选择「使用 C++ 的桌面开发」和 Windows SDK）以及 [CMake](https://cmake.org/download/)。在仓库根目录打开 PowerShell 7，确认 `cmake --version` 可用，然后运行：
+准备 [Rustup](https://rustup.rs/) 的 MSVC 工具链、[Visual Studio C++ 生成工具](https://visualstudio.microsoft.com/visual-cpp-build-tools/)（选择「使用 C++ 的桌面开发」和 Windows SDK）以及 [CMake](https://cmake.org/download/)。在仓库根目录打开 PowerShell 7，确认 `cmake --version` 可用，然后运行以下命令。
 
 ```powershell
 # 可选，下载并校验中英文识别模型，跳过此步将使用 Windows OCR
@@ -111,8 +142,6 @@ cargo run --release --locked -p oxpin -- --settings
 默认图片目录为系统「图片」下的 `OxPin` 文件夹，可在「设置 → 保存」中更改。
 
 ## 开发与反馈
-
-如需试用尚未发布的改动，登录 GitHub，打开 [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain) 最近一次成功的 `main` 构建。在 **Artifacts** 中下载 `OxPin-windows-x64`，解压一层即可得到便携包和校验文件。
 
 - [变更记录](CHANGELOG.md) · 当前版本的功能范围
 - [贡献指南](CONTRIBUTING.md) · 本地检查、测试和提交变更
