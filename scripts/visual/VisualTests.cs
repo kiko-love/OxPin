@@ -97,6 +97,10 @@ partial class DesktopLab {
         });
         try {
             ShowSettings();StudioFocus(true);SetCursorPos(sw-45,sh-110);Shot("settings");
+            Rect settings;
+            if(!GetWindowRect(GetForegroundWindow(),out settings))throw new Exception("No settings");
+            SetCursorPos(settings.L+90,settings.T+218);Thread.Sleep(220);MouseClick(2,4);
+            SetCursorPos(sw-40,sh-100);Shot("appearance");
             Key(18,false);Tap(115);Key(18,true);Thread.Sleep(600);
             BeginCapture();Shot("selection");
             Tap(69);Thread.Sleep(3800);Shot("ocr");
@@ -104,9 +108,20 @@ partial class DesktopLab {
             if(!Overlay())throw new Exception("OCR did not return to capture");
             Tap(79);Thread.Sleep(1100);StudioFocus(true);Shot("export");Tap(27);
             BeginCapture();Tap(76);Thread.Sleep(3300);StudioFocus(true);Shot("text");
+            Key(17,false);Tap(13);Key(17,true);Thread.Sleep(500);
+            var result=Clipboard.GetText();
+            foreach(string token in new[]{"Desktop","Mobile","Web","82","64","45"})
+                if(!result.Contains(token))throw new Exception("Chart result missing "+token);
+            Console.WriteLine("Verified all chart labels and values");
             Tap(50);Shot("table");Tap(53);Shot("assistant");Tap(54);Shot("setup");
+            Tap(55);Shot("custom");
             Tap(27);Thread.Sleep(400);
             BeginCapture();Tap(80);Thread.Sleep(1200);StudioFocus(false);
+            // Move the source document away so the floating copy is unambiguous.
+            form.Invoke((Action)delegate{
+                using(var g=Graphics.FromImage(report))g.FillRectangle(Brushes.White,85,115,551,341);
+                form.Refresh();
+            });
             Rect pin;
             if(!GetWindowRect(GetForegroundWindow(),out pin))throw new Exception("Pin not found");
             SetCursorPos(pin.L+86,pin.T+76);Shot("pin");

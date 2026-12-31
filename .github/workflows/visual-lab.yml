@@ -1,8 +1,6 @@
 name: OxPin visual checks
 on:
-  push:
-    branches: [bench/desktop-v050]
-    paths: ['scripts/visual/**', '.github/workflows/visual-lab.yml']
+  workflow_call:
 permissions:
   contents: read
   actions: read
@@ -22,8 +20,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $run=52945534675
-          $sha='f5ed21c095830290978e142b9801e3a07b6625bd'
+          $run=$env:GITHUB_RUN_ID
+          $sha=$env:GITHUB_SHA
           $head=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha
           if ($LASTEXITCODE -or $head -ne $sha){throw 'Unexpected source revision'}
           gh run download $run -n release -D lab/OxPin

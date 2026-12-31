@@ -2,7 +2,7 @@ name: Desktop lab build
 on:
   push:
     branches: [bench/desktop-v050]
-    paths: ['scripts/concurrency/**', '.github/workflows/concurrency-lab.yml', 'scripts/assistant/**', '.github/workflows/assistant-lab.yml', 'scripts/soak/**', '.github/workflows/window-soak.yml', 'scripts/acceptance/**', '.github/workflows/acceptance-lab.yml', 'scripts/lab/**', 'crates/**', 'Cargo.*', '.github/workflows/desktop-build.yml']
+    paths: ['scripts/visual/**', '.github/workflows/visual-lab.yml', 'scripts/concurrency/**', '.github/workflows/concurrency-lab.yml', 'scripts/assistant/**', '.github/workflows/assistant-lab.yml', 'scripts/soak/**', '.github/workflows/window-soak.yml', 'scripts/acceptance/**', '.github/workflows/acceptance-lab.yml', 'scripts/lab/**', 'crates/**', 'Cargo.*', '.github/workflows/desktop-build.yml']
 permissions:
   contents: read
   actions: read
@@ -66,6 +66,9 @@ jobs:
           OXPIN_PROBE_ALL: '1'
           LAB_RUNNER: ${{ runner.environment }}
         run: ./scripts/lab/Run.ps1 -App Probes
+  visual:
+    needs: build
+    uses: ./.github/workflows/visual-lab.yml
   assistant:
     needs: build
     uses: ./.github/workflows/assistant-lab.yml
