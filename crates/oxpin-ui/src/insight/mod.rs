@@ -19,13 +19,20 @@ use oxpin_config::Config;
 use oxpin_ocr::layout::{Area, Block};
 use oxpin_output::{privacy, sheet::Sheet};
 use std::{collections::BTreeSet, sync::Arc};
+mod assistant;
+mod model_view;
 mod view;
+use assistant::Assistant;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Text,
     Table,
     Privacy,
+    Translate,
+    Chat,
+    Models,
+    Actions,
 }
 
 struct Reading {
@@ -51,6 +58,7 @@ fn analyze(frame: &CaptureFrame) -> Result<Reading, String> {
 pub(super) async fn open(
     frame: CaptureFrame,
     page: Page,
+    at: Option<[i32; 2]>,
     config: Config,
     tx: Sender<UiEvent>,
     cx: &mut AsyncApp,
@@ -85,6 +93,8 @@ pub(super) async fn open(
                 w.focus(&focus, cx);
                 let mut s = Desk {
                     page,
+                    at,
+                    ai: Assistant::new(w, cx),
                     frame,
                     original,
                     focus,
@@ -109,7 +119,16 @@ pub(super) async fn open(
                     busy: true,
                     zoom: 1.,
                 };
-                s.read(w, cx);
+                if page == Page::Models {
+                    s.busy = false;
+                    s.status = "模型信息仅保存在本机".into();
+                    s.ai.only_settings = true;
+                } else {
+                    s.read(w, cx);
+                }
+                if let Some(problem) = &s.ai.problem {
+                    s.status = problem.clone()
+                }
                 s
             })
         })
@@ -128,6 +147,8 @@ pub(super) async fn open(
 }
 
 struct Desk {
+    at: Option<[i32; 2]>,
+    ai: Assistant,
     page: Page,
     frame: Arc<CaptureFrame>,
     original: Arc<RenderImage>,
@@ -196,6 +217,7 @@ impl Desk {
                         s.blocks = data.blocks;
                         s.risks = data.risks;
                         s.table = data.table;
+                        s.ai.recommend(&s.blocks, w, cx);
                         s.hidden = s.risks.iter().map(|x| x.0).collect();
                         s.refresh_text(w, cx);
                         s.status = if s.blocks.is_empty() {
@@ -251,6 +273,28 @@ impl Desk {
         self.status = "已复制到剪贴板".into();
     }
     fn action(&mut self, id: &'static str, w: &mut Window, cx: &mut Context<Self>) {
+        if self.ai.pending.is_some() && !matches!(id, "approve" | "cancel") {
+            return;
+        }
+        if matches!(id, "translate" | "chat" | "models" | "actions") {
+            if self.ai.job.is_some() {
+                return;
+            }
+            self.page = match id {
+                "translate" => Page::Translate,
+                "chat" => Page::Chat,
+                "models" => Page::Models,
+                _ => Page::Actions,
+            };
+            self.ai.load_current(w, cx);
+            self.hover = None;
+            w.focus(&self.focus, cx);
+            cx.notify();
+            return;
+        }
+        if self.ai.job.is_some() && matches!(id, "words" | "privacy" | "table") {
+            return;
+        }
         let cell = self.cell;
         match id {
             "words" | "table" | "privacy" => {
@@ -348,7 +392,11 @@ impl Desk {
                     })
                 }
             }
-            _ => {}
+            _ => {
+                if let Err(e) = self.ai_action(id, w, cx) {
+                    self.status = e;
+                }
+            }
         }
         cx.notify();
     }

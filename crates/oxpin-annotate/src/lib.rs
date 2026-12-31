@@ -6,7 +6,7 @@
 
 mod effects;
 mod lettering;
-pub use lettering::text_frame;
+pub use lettering::{replace_line, text_frame};
 use tiny_skia::{LineCap, LineJoin, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
 /// 标注工具。

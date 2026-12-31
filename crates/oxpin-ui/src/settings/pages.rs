@@ -192,6 +192,12 @@ impl SettingsWindow {
                             }
                           }))))
                     }))
+                    .item(Self::item(cx, &["AI","模型","翻译","智能动作"],|_,cx|{
+                        row("AI 模型与动作","自定义服务、任务模型和个人动作。默认关闭联网请求",
+                            Button::new("open-models").label("配置模型").on_click(cx.listener(|s,_,_,_|{
+                                let _=s.events.try_send(crate::UiEvent::Models);
+                            })),cx)
+                    }))
                     .item(Self::item(cx, &["预加载","识字"],|this,cx|{
                        row("空闲时预加载识字模型","首次识字更快，会额外占用内存。默认按需加载",
                         Switch::new("preload").checked(this.cfg().idle_ocr).on_change(cx.listener(|this,on:&bool,w,cx|{

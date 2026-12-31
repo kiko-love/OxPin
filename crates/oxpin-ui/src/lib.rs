@@ -57,6 +57,9 @@ pub enum UiEvent {
     Prepare,
     Refresh,
     Pin(oxpin_capture::CaptureFrame),
+    PinAt(oxpin_capture::CaptureFrame, [i32; 2]),
+    Translate(oxpin_capture::CaptureFrame, [i32; 2]),
+    Models,
     PinLayers(
         oxpin_capture::CaptureFrame,
         oxpin_capture::CaptureFrame,
@@ -166,7 +169,7 @@ fn monitor_settings(
             if idle && !warmed && start.elapsed().as_millis() >= 1500 {
                 warmed = true;
                 cx.background_executor()
-                    .spawn(async { oxpin_ocr::preload() })
+                    .spawn(async { oxpin_ocr::prime() })
                     .detach();
             }
             if !active && rules.is_empty() {
@@ -244,12 +247,26 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 let _ = channels.events.try_send(UiEvent::Error(e));
                             }
                         }
-                        UiEvent::Inspect(frame, page) => {
+                        UiEvent::Models | UiEvent::Translate(..) | UiEvent::Inspect(..) => {
+                            let (frame, page, at) = match event {
+                                UiEvent::Models => (
+                                    oxpin_capture::CaptureFrame {
+                                        width: 1,
+                                        height: 1,
+                                        rgba: vec![255; 4],
+                                    },
+                                    Page::Models,
+                                    None,
+                                ),
+                                UiEvent::Translate(f, a) => (f, Page::Translate, Some(a)),
+                                UiEvent::Inspect(f, p) => (f, p, None),
+                                _ => continue,
+                            };
                             let cfg = config.read().unwrap_or_else(|p| p.into_inner()).clone();
                             let tx = channels.events.clone();
                             cx.spawn(async move |cx| {
                                 if let Err(e) =
-                                    insight::open(frame, page, cfg, tx.clone(), cx).await
+                                    insight::open(frame, page, at, cfg, tx.clone(), cx).await
                                 {
                                     let _ = tx.try_send(UiEvent::Error(e));
                                 }
@@ -273,9 +290,21 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 let _ = channels.events.try_send(UiEvent::Error(e));
                             }
                         }
+                        UiEvent::PinAt(frame, at) => {
+                            pins.open(
+                                frame,
+                                None,
+                                Some(at),
+                                channels.events.clone(),
+                                channels.finish.clone(),
+                                cx,
+                            )
+                            .await;
+                        }
                         UiEvent::Pin(frame) => {
                             pins.open(
                                 frame,
+                                None,
                                 None,
                                 channels.events.clone(),
                                 channels.finish.clone(),
@@ -287,6 +316,7 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                             pins.open(
                                 frame,
                                 Some((base, items)),
+                                None,
                                 channels.events.clone(),
                                 channels.finish.clone(),
                                 cx,
@@ -371,12 +401,6 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                     pins.suspend(true, cx);
                                 }
                                 pending = (channels.capture)(start);
-                                if pending && quick_text {
-                                    // Overlap verification and model loading with the drag.
-                                    cx.background_executor()
-                                        .spawn(async { oxpin_ocr::preload() })
-                                        .detach();
-                                }
                                 if !pending {
                                     pins.suspend(false, cx);
                                 }

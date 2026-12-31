@@ -115,6 +115,9 @@ fn handle_finish(
         oxpin_ui::FinishAction::Long(area, horizontal) => {
             let _ = ui.try_send(UiEvent::Long(crop, area, horizontal));
         }
+        oxpin_ui::FinishAction::Translate(at) => {
+            let _ = ui.try_send(UiEvent::Translate(crop, at));
+        }
         oxpin_ui::FinishAction::Inspect(page) => {
             let _ = ui.try_send(UiEvent::Inspect(crop, page));
         }

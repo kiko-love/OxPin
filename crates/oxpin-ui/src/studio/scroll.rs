@@ -30,6 +30,7 @@ enum Command {
     Undo,
     Copy,
     Export,
+    Translate,
 }
 
 pub(crate) async fn open(
@@ -155,6 +156,22 @@ impl Controller {
         } else {
             Command::Read
         };
+        if matches!(cmd, Command::Translate) {
+            if let Some(session) = self.session.as_ref() {
+                let doc = session.document().clone();
+                let tx = self.events.clone();
+                cx.background_executor()
+                    .spawn(async move {
+                        let event = match doc.flatten() {
+                            Ok(f) => UiEvent::Inspect(f, crate::Page::Translate),
+                            Err(e) => UiEvent::Error(e),
+                        };
+                        let _ = tx.try_send(event);
+                    })
+                    .detach();
+            }
+            return;
+        }
         if matches!(cmd, Command::Export) {
             if let Some(session) = self.session.as_ref() {
                 let _ = self
@@ -185,7 +202,7 @@ impl Controller {
                                 return Ok((true, "已撤回，滚回上个位置后继续".into()));
                             }
                             Command::Read => {}
-                            Command::Export => unreachable!(),
+                            Command::Translate | Command::Export => unreachable!(),
                         }
                         let read = || -> Result<CaptureFrame, String> {
                             if !target.same_window() {
@@ -310,6 +327,7 @@ impl Controller {
                     self.dispatch(Command::Adjust(d + if key == "left" { -1 } else { 1 }), cx)
                 }
             }
+            "f" => self.dispatch(Command::Translate, cx),
             "c" => self.dispatch(Command::Copy, cx),
             "enter" => self.dispatch(Command::Export, cx),
             _ => return,
@@ -467,6 +485,7 @@ impl Render for Controller {
                 h_flex()
                     .justify_end()
                     .gap_2()
+                    .child(b("f", "翻译"))
                     .child(b("c", "复制图片"))
                     .child(b("enter", "完成并导出")),
             )

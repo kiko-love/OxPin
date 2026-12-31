@@ -360,6 +360,17 @@ fn reader() -> Option<&'static Reader> {
     READER.get_or_init(|| Reader::load(&model_dir()?)).as_ref()
 }
 
+/// An opt-in idle warmup evaluates an empty synthetic tensor to initialize
+/// CPU kernels without ever reading a screen or clipboard.
+pub(super) fn prime() {
+    // SAFETY: WinRT is balanced on the current worker.
+    if unsafe { super::RoInitialize(super::RO_INIT_MULTITHREADED) }.is_ok() {
+        let _guard = super::Apartment;
+        if let Some(reader) = reader() {
+            let _ = reader.line(&GrayImage::new(320, HEIGHT));
+        }
+    }
+}
 pub(super) fn preload() {
     if READER.get().is_some() {
         return;

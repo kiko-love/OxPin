@@ -46,6 +46,10 @@ Build this branch from source to try the features below. The downloadable ZIP is
 - Shift-drag on a pin for a cropped copy, Ctrl-click to select several pins, `A` to arrange, `U` to restore and `H` to isolate one pin.
 - In capture settings, enter `Code.exe=F1,F3; game.exe` to release F1 and F3 in the first application and all registered shortcuts in the second. Optional OCR preloading trades memory for a shorter first wait.
 
+### Selection assistant
+
+After selecting an area, use `L` for text, `G` for editable tables and XLSX, `D` for privacy review, `F` for in-place translation or `Y` for questions and custom actions. Add your own OpenAI-compatible endpoint or Claude Messages service in capture settings. Choose the actual model ID and enable images only for vision models. Requests require confirmation. Review text, history and images in the preview. Keys use Windows Credential Manager. See [Privacy](PRIVACY.md).
+
 ## Quick start
 
 | Task | Default shortcut |
@@ -84,7 +88,7 @@ Press `E` over a control or after selecting a region to review the recognized te
 
 ![A workshop ticket beside the editable text recognized by Windows OCR](docs/images/ocr.webp)
 
-Use `Ctrl+Alt+T` to select text and copy it. The portable package runs [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) locally for short lines and simple text blocks. Complex layouts fall back to Windows OCR with the installed language packs. During capture, OCR reads the selection with solid redactions applied. Blur, mosaic and other marks leave the underlying text available to OCR. Screenshots and recognition stay on your device. The system clipboard and synced folders may retain copies. See [Privacy](PRIVACY.md) for storage locations and removal.
+Use `Ctrl+Alt+T` to select text and copy it. The portable package runs [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) locally for short lines and simple text blocks. Complex layouts fall back to Windows OCR with the installed language packs. During capture, OCR reads the selection with solid redactions applied. Blur, mosaic and other marks leave the underlying text available to OCR. Capture and OCR work offline. Optional AI requests can send text or selected images after confirmation. The system clipboard and synced folders may retain copies. See [Privacy](PRIVACY.md) for storage locations and removal.
 
 ### Customize the shortcuts and theme
 

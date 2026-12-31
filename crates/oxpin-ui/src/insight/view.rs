@@ -20,7 +20,13 @@ impl Desk {
         } else {
             b.ghost().selected(matches!(
                 (self.page, id),
-                (Page::Text, "words") | (Page::Table, "table") | (Page::Privacy, "privacy")
+                (Page::Text, "words")
+                    | (Page::Table, "table")
+                    | (Page::Privacy, "privacy")
+                    | (Page::Translate, "translate")
+                    | (Page::Chat, "chat")
+                    | (Page::Actions, "actions")
+                    | (Page::Models, "models")
             ))
         }
     }
@@ -53,9 +59,16 @@ impl Desk {
             .h(px(height))
             .shadow_md()
             .child(
-                img(self.original.clone())
-                    .object_fit(ObjectFit::Fill)
-                    .size_full(),
+                img(if self.page == Page::Translate && !self.ai.compare {
+                    self.ai
+                        .rendered
+                        .as_ref()
+                        .map_or_else(|| self.original.clone(), |x| x.1.clone())
+                } else {
+                    self.original.clone()
+                })
+                .object_fit(ObjectFit::Fill)
+                .size_full(),
             );
         let rect = |area: Area| {
             div()
@@ -65,7 +78,7 @@ impl Desk {
                 .w(px(area.w as f32 * scale))
                 .h(px(area.h as f32 * scale))
         };
-        if self.page == Page::Table {
+        if self.page == Page::Table && self.ai.sheet_proposal.is_none() && self.ai.job.is_none() {
             let origin = std::rc::Rc::new(std::cell::Cell::new(px(0.)));
             let p = origin.clone();
             pane = pane.child(
@@ -105,9 +118,13 @@ impl Desk {
                         .bg(rgba(0xff892531)),
                 );
             }
-        } else {
+        } else if self.page != Page::Table && !self.ai.compare {
             for (i, block) in self.blocks.iter().enumerate() {
-                let a = block.area.pad(2, self.frame.width, self.frame.height);
+                let a = block.area.pad(
+                    if self.page == Page::Privacy { 4 } else { 2 },
+                    self.frame.width,
+                    self.frame.height,
+                );
                 let mark = self.page == Page::Privacy && self.hidden.contains(&i);
                 let selected = self.picked.contains(&i) && self.page != Page::Privacy;
                 let layer = rect(a)
@@ -139,7 +156,9 @@ impl Desk {
             }
             if self.page == Page::Privacy {
                 for a in &self.drawn {
-                    pane = pane.child(rect(*a).bg(rgb(0x18202d)));
+                    pane = pane.child(
+                        rect(a.pad(4, self.frame.width, self.frame.height)).bg(rgb(0x18202d)),
+                    );
                 }
                 let origin = std::rc::Rc::new(std::cell::Cell::new(point(px(0.), px(0.))));
                 let p = origin.clone();
@@ -231,6 +250,10 @@ impl Desk {
         let note = |s: &'static str| div().text_sm().text_color(theme.muted_foreground).child(s);
         let mut side = v_flex().w(px(384.)).flex_none().p_4().gap_3().min_h_0();
         match self.page {
+            Page::Chat => return self.conversation(cx),
+            Page::Translate => return self.translation(cx),
+            Page::Models | Page::Actions => return side,
+            Page::Table if self.ai.sheet_proposal.is_some() => return self.proposed(cx),
             Page::Text => {
                 side = side
                     .child(
@@ -340,7 +363,12 @@ impl Desk {
                         h_flex()
                             .justify_end()
                             .gap_1()
-                            .child(b("md", "Markdown"))
+                            .child(if self.ai.job.is_some() {
+                                b("cancel", "停止")
+                            } else {
+                                b("review", "AI 校对")
+                            })
+                            .child(b("md", "MD"))
                             .child(b("tsv", "复制表格"))
                             .child(b("xlsx", "导出 Excel")),
                     );
@@ -384,21 +412,36 @@ impl Render for Desk {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let b = |id, t| self.button(id, t, cx);
-        let bar = h_flex()
-            .gap_2()
+        let mut bar = h_flex()
+            .gap_1()
             .px_3()
             .py_2()
             .border_b_1()
-            .border_color(theme.border)
-            .child(b("words", "文字"))
-            .child(b("table", "表格"))
-            .child(b("privacy", "隐私遮盖"));
-        let body = h_flex()
-            .items_stretch()
-            .flex_1()
-            .min_h_0()
-            .child(self.image(w, cx))
-            .child(self.panel(cx));
+            .border_color(theme.border);
+        if !self.ai.only_settings {
+            bar = bar
+                .child(b("words", "文字"))
+                .child(b("table", "表格"))
+                .child(b("privacy", "隐私遮盖"))
+                .child(b("translate", "原位翻译"))
+                .child(b("chat", "智能动作"));
+        }
+        bar = bar
+            .child(div().flex_1())
+            .child(b("models", "模型"))
+            .child(b("actions", "自定义动作"));
+        let body = if self.ai.pending.is_some() {
+            self.approval(cx)
+        } else if matches!(self.page, Page::Actions | Page::Models) {
+            self.center(cx)
+        } else {
+            h_flex()
+                .items_stretch()
+                .flex_1()
+                .min_h_0()
+                .child(self.image(w, cx))
+                .child(self.panel(cx))
+        };
         v_flex()
             .size_full()
             .track_focus(&self.focus)
@@ -409,22 +452,71 @@ impl Render for Desk {
                     return;
                 }
                 let key = e.keystroke.key.as_str();
+                if s.ai.pending.is_some() {
+                    if key == "escape" {
+                        s.action("cancel", w, cx);
+                    } else if key == "enter" && e.keystroke.modifiers.control && !e.is_held {
+                        s.action("approve", w, cx);
+                    }
+                    return;
+                }
+                if key == "escape" && s.ai.job.is_some() {
+                    s.action("cancel", w, cx);
+                    return;
+                }
+                if key == "space" && s.page == Page::Translate {
+                    s.ai.compare = true;
+                    cx.notify();
+                    return;
+                }
                 if key == "escape" {
                     w.remove_window();
+                    return;
+                }
+                if s.ai.job.is_some() || s.busy {
+                    return;
+                }
+                if !s.ai.only_settings
+                    && e.keystroke.modifiers.control
+                    && let Ok(n) = key.parse::<u8>()
+                    && n > 0
+                    && let Some(action) =
+                        s.ai.book.actions.iter().find(|v| v.shortcut == n).cloned()
+                {
+                    s.choose_action(action, w, cx);
+                    return;
+                }
+                if s.ai.only_settings {
                     return;
                 }
                 let id = match key {
                     "1" => "words",
                     "2" => "table",
                     "3" => "privacy",
+                    "4" => "translate",
+                    "5" => "chat",
+                    "6" => "models",
+                    "7" => "actions",
+                    "c" if s.page == Page::Chat && e.keystroke.modifiers.control => "answer-copy",
+                    "p" if s.page == Page::Translate => "copy-picture",
+                    "s" if s.page == Page::Chat && s.ai.job.is_some() => "cancel",
                     "enter" if e.keystroke.modifiers.control => match s.page {
                         Page::Table => "xlsx",
                         Page::Privacy => "mask-copy",
+                        Page::Translate | Page::Chat => "send",
+                        Page::Models => "test",
+                        Page::Actions => "action-save",
                         _ => "copy",
                     },
                     _ => return,
                 };
                 s.action(id, w, cx)
+            }))
+            .on_key_up(cx.listener(|s, e: &KeyUpEvent, _, cx| {
+                if e.keystroke.key == "space" {
+                    s.ai.compare = false;
+                    cx.notify()
+                }
             }))
             .child(
                 TitleBar::new().child(
@@ -440,7 +532,7 @@ impl Render for Desk {
                         ),
                 ),
             )
-            .child(bar)
+            .when(self.ai.pending.is_none(), |el| el.child(bar))
             .child(body)
             .child(
                 h_flex()
@@ -450,7 +542,9 @@ impl Render for Desk {
                     .gap_2()
                     .border_t_1()
                     .border_color(theme.border)
-                    .when(self.busy, |v| v.child(Spinner::new().small()))
+                    .when(self.busy || self.ai.job.is_some(), |v| {
+                        v.child(Spinner::new().small())
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -459,12 +553,15 @@ impl Render for Desk {
                             .text_color(theme.muted_foreground)
                             .child(self.status.clone()),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child("本地处理"),
-                    ),
+                    .child(div().text_xs().text_color(theme.muted_foreground).child(
+                        if self.ai.job.is_some() {
+                            "模型处理中".to_owned()
+                        } else if self.ai.total > 0 {
+                            format!("会话 {} tokens", self.ai.total)
+                        } else {
+                            "本地处理".into()
+                        },
+                    )),
             )
     }
 }

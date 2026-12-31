@@ -145,6 +145,82 @@ pub(crate) fn print(
         }
     }
 }
+/// Paint a translated line into the source box only. Keep the original
+/// untouched when the text would be unreadable, so the UI can show it beside it.
+pub fn replace_line(pixels: &mut [u8], w: u32, rect: [u32; 4], label: &str) -> bool {
+    let [x, y, width, height] = rect;
+    if w == 0
+        || width < 5
+        || height < 6
+        || x.saturating_add(width) > w
+        || y.saturating_add(height) > (pixels.len() / 4 / w as usize) as u32
+        || label.trim().is_empty()
+        || label.chars().count() > 1024
+    {
+        return false;
+    }
+    let mut channels = [
+        Vec::with_capacity(32),
+        Vec::with_capacity(32),
+        Vec::with_capacity(32),
+    ];
+    for i in 0..16 {
+        let dx = i * (width - 1) / 15;
+        for yy in [y, y + height - 1] {
+            let off = ((yy * w + x + dx) * 4) as usize;
+            for j in 0..3 {
+                channels[j].push(pixels[off + j]);
+            }
+        }
+    }
+    let bg = channels.map(|mut c| *c.select_nth_unstable(16).1);
+    let mut ink = if bg.iter().map(|n| *n as u32).sum::<u32>() > 380 {
+        [22, 25, 29]
+    } else {
+        [245, 245, 245]
+    };
+    let mut best = 80;
+    for j in y..y + height {
+        for i in x..x + width {
+            let off = ((j * w + i) * 4) as usize;
+            let rgb = [pixels[off], pixels[off + 1], pixels[off + 2]];
+            let distance = (0..3).map(|k| rgb[k].abs_diff(bg[k]) as u32).sum::<u32>();
+            if distance > best {
+                best = distance;
+                ink = rgb;
+            }
+        }
+    }
+    let Some(m) = mask(&label.replace(['\r', '\n'], " "), height.min(96) as i32) else {
+        return false;
+    };
+    let scale = (width as f32 / m.width as f32)
+        .min(height as f32 / m.height as f32)
+        .min(1.);
+    let ww = (m.width as f32 * scale) as u32;
+    let hh = (m.height as f32 * scale) as u32;
+    if hh < 8 || ww == 0 {
+        return false;
+    }
+    let top = (height - hh) / 2;
+    for j in 0..height {
+        for i in 0..width {
+            let off = (((y + j) * w + x + i) * 4) as usize;
+            let a = if i < ww && (top..top + hh).contains(&j) {
+                let row = (j - top) * m.height / hh;
+                m.alpha[(row * m.width + i * m.width / ww) as usize] as u32
+            } else {
+                0
+            };
+            for k in 0..3 {
+                pixels[off + k] =
+                    ((u32::from(bg[k]) * (255 - a) + u32::from(ink[k]) * a + 127) / 255) as u8;
+            }
+            pixels[off + 3] = 255;
+        }
+    }
+    true
+}
 /// Render clipboard text into a compact, opaque reference card.
 pub fn text_frame(label: &str) -> Option<(u32, u32, Vec<u8>)> {
     let m = mask(label, 20)?;

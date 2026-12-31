@@ -25,6 +25,7 @@ pub enum FinishAction {
     Pin,
     Preview,
     Inspect(crate::Page),
+    Translate([i32; 2]),
     Long(oxpin_capture::Screen, bool),
 }
 
@@ -292,6 +293,13 @@ impl OverlayWindow {
         }
     }
 
+    fn translate(&mut self, w: &mut Window) {
+        if let Some(r) = self.selection {
+            let (x, y, _, _) = r.to_physical(w.scale_factor(), self.size.0, self.size.1);
+            let at = self.edit.desktop.global([x, y]);
+            self.finish(FinishAction::Translate(at), w);
+        }
+    }
     fn retire(&self, w: &mut Window) {
         if let Some(id) = crate::native_id(w) {
             oxpin_system::floating::retire(id);
@@ -343,6 +351,8 @@ impl OverlayWindow {
             ("g", false) => self.finish(FinishAction::Inspect(crate::Page::Table), w),
             ("l", false) => self.finish(FinishAction::Inspect(crate::Page::Text), w),
             ("d", false) => self.finish(FinishAction::Inspect(crate::Page::Privacy), w),
+            ("f", false) => self.translate(w),
+            ("y", false) => self.finish(FinishAction::Inspect(crate::Page::Chat), w),
             ("q", false) => self.read_code(w, cx),
             ("j", false) => self.long(key.modifiers.shift, w, cx),
             ("o", false) => self.finish(FinishAction::Preview, w),
@@ -587,6 +597,14 @@ impl Render for OverlayWindow {
         let scale = window.scale_factor();
         let viewport = window.viewport_size();
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
+        if self.first.is_some() && self.quick_text {
+            // WinML and the initial swapchain contend on cold Windows VMs.
+            window.on_next_frame(|_, cx| {
+                cx.background_executor()
+                    .spawn(async { oxpin_ocr::preload() })
+                    .detach()
+            });
+        }
         if let Some(timing) = self.first.take()
             && self.metrics.is_some()
         {

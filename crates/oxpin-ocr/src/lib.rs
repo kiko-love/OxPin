@@ -164,6 +164,9 @@ fn read_lines(engine: &OcrEngine, image: &GrayImage) -> windows::core::Result<St
 }
 
 /// 快捷识字开始时在后台调用，与框选并行。未安装模型时不做下载。
+pub fn prime() {
+    mobile::prime()
+}
 pub fn preload() {
     mobile::preload();
 }

@@ -77,13 +77,18 @@ impl Manager {
         &mut self,
         frame: CaptureFrame,
         layers: Option<(CaptureFrame, Vec<oxpin_annotate::Annotation>)>,
+        at: Option<[i32; 2]>,
         tx: async_channel::Sender<UiEvent>,
         finish: Finish,
         cx: &mut AsyncApp,
     ) {
         let size = (frame.width, frame.height);
         let area = screen();
-        let zoom = initial_zoom(size, area);
+        let zoom = if at.is_some() {
+            1.
+        } else {
+            initial_zoom(size, area)
+        };
         let [width, height] = fit(size, zoom);
         let shift = (self.views.len() % 6) as i32 * 20;
         let pos = [
@@ -92,6 +97,7 @@ impl Manager {
             width,
             height,
         ];
+        let pos = at.map(|[x, y]| [x, y, width, height]).unwrap_or(pos);
         let (img, layers) = cx
             .background_executor()
             .spawn(async move {
@@ -455,6 +461,15 @@ impl Pin {
                     crate::Page::Table
                 } else {
                     crate::Page::Privacy
+                }),
+            )),
+            "y" | "r" => (self.finish)(FinishSelection::whole(
+                self.frame.clone(),
+                self.size,
+                FinishAction::Inspect(if key == "r" {
+                    crate::Page::Translate
+                } else {
+                    crate::Page::Chat
                 }),
             )),
             "f" => (self.finish)(FinishSelection::whole(

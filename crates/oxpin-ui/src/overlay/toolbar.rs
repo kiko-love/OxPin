@@ -284,11 +284,13 @@ impl Render for Tools {
                         .with_size(px(26.))
                         .ghost()
                         .icon(Icon::new(Glyph::PanelsTopLeft))
-                        .tooltip("长截图、识字、表格、隐私遮盖与导出"),
+                        .tooltip("翻译 F、智能动作 Y、长截图与导出"),
                 )
                 .content(move |_, _, cx| {
                     let mut menu = v_flex().w(px(214.)).gap_1().p_1();
                     for (id, icon, label, key) in [
+                        ("translate", Glyph::ScanText, "原位翻译", "F"),
+                        ("ai", Glyph::ScanLine, "智能动作与问答", "Y"),
                         ("vertical", Glyph::ArrowDown, "纵向长截图", "J"),
                         ("horizontal", Glyph::ArrowRight, "横向长截图", "Shift+J"),
                         ("code", Glyph::QrCode, "识别二维码或条码", "Q"),
@@ -317,6 +319,10 @@ impl Render for Tools {
                                 )
                                 .on_click(move |_, w, cx| {
                                     let _ = owner.update(cx, |ov, cx| match id {
+                                        "translate" => ov.translate(w),
+                                        "ai" => {
+                                            ov.finish(FinishAction::Inspect(crate::Page::Chat), w)
+                                        }
                                         "code" => ov.read_code(w, cx),
                                         "words" => {
                                             ov.finish(FinishAction::Inspect(crate::Page::Text), w)

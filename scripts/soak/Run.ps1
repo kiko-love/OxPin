@@ -72,13 +72,14 @@ img{display:block}
 }
 $chrome=Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe'
 $argv=@('--start-maximized','--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking',"--user-data-dir=$dir/profile",'--new-window',([uri]::new($page).AbsoluteUri))
-$proc=Start-Process -FilePath $chrome -ArgumentList $argv -WindowStyle Normal -PassThru
-for($i=0;$i -lt 24;$i++){
+$previous=@(Get-Process -Name chrome -ErrorAction SilentlyContinue | ForEach-Object Id)
+Start-Process -FilePath $chrome -ArgumentList $argv -WindowStyle Normal
+for($i=0;$i -lt 32;$i++){
     Start-Sleep -Seconds 1
-    $proc.Refresh()
-    if($proc.MainWindowHandle -ne 0){break}
+    $proc=Get-Process -Name chrome -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $previous -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match 'Weekly report|Report' } | Select-Object -First 1
+    if($proc){break}
 }
-if(!$proc.MainWindowHandle.ToInt64()){throw 'Chrome did not start'}
+if(!$proc){throw 'Chrome did not display the fixture'}
 Start-Sleep -Seconds 5
 if($scroll){
     & $hostPath scroll $proc.MainWindowHandle.ToInt64() $doc
