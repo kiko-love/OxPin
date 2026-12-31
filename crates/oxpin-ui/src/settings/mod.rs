@@ -215,7 +215,16 @@ impl SettingsWindow {
             (k.modifiers.control, "Ctrl+"),
             (k.modifiers.alt, "Alt+"),
             (k.modifiers.shift, "Shift+"),
-            (k.modifiers.platform, "Win+"),
+            (
+                k.modifiers.platform,
+                if cfg!(target_os = "macos") {
+                    "Cmd+"
+                } else if cfg!(target_os = "linux") {
+                    "Super+"
+                } else {
+                    "Win+"
+                },
+            ),
         ] {
             if down {
                 spec.push_str(modifier);

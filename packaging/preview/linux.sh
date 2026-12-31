@@ -4,7 +4,7 @@ name=OxPin-0.5.0-preview-linux-amd64
 pkg="$RUNNER_TEMP/deb"
 root="$pkg/usr"
 mkdir -p dist "$pkg/DEBIAN" "$root/bin" "$root/share/applications" "$root/share/icons/hicolor/256x256/apps" "$root/share/doc/oxpin"
-install -m755 target/debug/oxpin "$root/bin/oxpin"
+install -m755 target/release/oxpin "$root/bin/oxpin"
 convert packaging/OxPin.png -resize 256x256 "$root/share/icons/hicolor/256x256/apps/oxpin.png"
 cat > "$root/share/applications/io.github.kiko_love.OxPin.desktop" <<'EOF'
 [Desktop Entry]
@@ -20,7 +20,7 @@ Categories=Graphics;Utility;
 StartupNotify=false
 EOF
 install -m644 LICENSE "$root/share/doc/oxpin/copyright"
-cp PRIVACY.md THIRD-PARTY-NOTICES.txt "$root/share/doc/oxpin/"
+cp PRIVACY.md packaging/preview/README.md packaging/preview/THIRD-PARTY-NOTICES.txt "$root/share/doc/oxpin/"
 cp dist/source.tar.gz "$root/share/doc/oxpin/"
 cat > "$pkg/DEBIAN/control" <<'EOF'
 Package: oxpin
@@ -39,7 +39,7 @@ dpkg-deb --root-owner-group --build "$pkg" "dist/$name.deb"
 (cd dist && sha256sum "$name.deb" > "$name.deb.sha256")
 if [[ "${LAB_RUNNER:-}" != github-hosted || "${GITHUB_REPOSITORY:-}" != kiko-love/OxPin ]]; then exit 2; fi
 sudo apt-get install --no-install-recommends -y "./dist/$name.deb"
-cmp /usr/bin/oxpin target/debug/oxpin
+cmp /usr/bin/oxpin target/release/oxpin
 ldd /usr/bin/oxpin | tee "$RUNNER_TEMP/linked"
 if grep -q 'not found' "$RUNNER_TEMP/linked"; then exit 3; fi
 xvfb-run -a -s "-screen 0 1440x900x24" bash packaging/preview/x11-smoke.sh

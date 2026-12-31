@@ -49,7 +49,10 @@ impl Tray {
         menu.append(&quit)
             .map_err(|e| TrayError::Menu(e.to_string()))?;
 
-        let icon = tray_icon::TrayIconBuilder::new()
+        let builder = tray_icon::TrayIconBuilder::new();
+        #[cfg(target_os = "macos")]
+        let builder = builder.with_icon_as_template(true);
+        let icon = builder
             .with_tooltip(tooltip)
             .with_icon(default_icon()?)
             .with_menu(Box::new(menu.clone()))
@@ -75,12 +78,31 @@ impl Tray {
     }
 }
 
-/// v0.1 使用纯色占位图标，正式图标在里程碑 M1 替换。
+#[cfg(windows)]
 fn default_icon() -> Result<tray_icon::Icon, TrayError> {
     const SIZE: u32 = 32;
     let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
     for _ in 0..SIZE * SIZE {
         rgba.extend_from_slice(&[255, 122, 0, 255]);
+    }
+    tray_icon::Icon::from_rgba(rgba, SIZE, SIZE).map_err(|e| TrayError::Icon(e.to_string()))
+}
+
+/// Let AppKit tint the viewfinder to match either menu-bar appearance.
+#[cfg(target_os = "macos")]
+fn default_icon() -> Result<tray_icon::Icon, TrayError> {
+    const SIZE: u32 = 40;
+    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let dx = x.min(SIZE - 1 - x);
+            let dy = y.min(SIZE - 1 - y);
+            let corner = (4..14).contains(&dx) && (5..15).contains(&dy) && (dx < 8 || dy < 9);
+            let scan = (18..22).contains(&y) && dx >= 11;
+            if corner || scan {
+                rgba[((y * SIZE + x) * 4 + 3) as usize] = 255;
+            }
+        }
     }
     tray_icon::Icon::from_rgba(rgba, SIZE, SIZE).map_err(|e| TrayError::Icon(e.to_string()))
 }

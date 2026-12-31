@@ -309,7 +309,7 @@ impl OverlayWindow {
 
     fn on_key(&mut self, key: &Keystroke, w: &mut Window, cx: &mut Context<Self>) {
         if self.ocr.is_some() {
-            match (key.key.as_str(), key.modifiers.control) {
+            match (key.key.as_str(), crate::shortcut(&key.modifiers)) {
                 ("escape", _) => self.dismiss_text(w, cx),
                 ("enter", true) => self.copy_text(w, cx),
                 _ => return,
@@ -327,7 +327,7 @@ impl OverlayWindow {
         if self.edit.draft.is_some() {
             match key.key.as_str() {
                 "escape" => self.context_back(w, cx),
-                "enter" if key.modifiers.control => self.commit_text(w, cx),
+                "enter" if crate::shortcut(&key.modifiers) => self.commit_text(w, cx),
                 _ => return,
             }
             cx.stop_propagation();
@@ -344,7 +344,7 @@ impl OverlayWindow {
         {
             return;
         }
-        match (key.key.as_str(), key.modifiers.control) {
+        match (key.key.as_str(), crate::shortcut(&key.modifiers)) {
             ("escape", _) if self.edit.picking => self.context_back(w, cx),
             ("escape", _) => self.retire(w),
             ("enter", _) | ("s", true) => self.finish(FinishAction::Save, w),

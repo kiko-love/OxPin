@@ -25,6 +25,11 @@ use overlay::OverlayWindow;
 pub use overlay::{FinishAction, FinishSelection, SnapRect};
 pub use pin::PinCommand;
 pub use settings::SettingsDeps;
+/// Keep the documented Ctrl bindings and accept Command on macOS.
+fn shortcut(modifiers: &gpui_kit::Modifiers) -> bool {
+    modifiers.control || (cfg!(target_os = "macos") && modifiers.platform)
+}
+
 pub(crate) fn image_from_rgba(
     mut frame: oxpin_capture::CaptureFrame,
 ) -> Arc<gpui_kit::RenderImage> {

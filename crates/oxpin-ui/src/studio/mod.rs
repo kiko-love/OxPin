@@ -522,7 +522,7 @@ impl Render for Studio {
                         "1" => "png",
                         "2" => "jpeg",
                         "3" => "pdf",
-                        "c" if e.keystroke.modifiers.control => "copy",
+                        "c" if crate::shortcut(&e.keystroke.modifiers) => "copy",
                         _ => key,
                     },
                     w,

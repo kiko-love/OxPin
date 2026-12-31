@@ -12,8 +12,8 @@ for n in 16 32 128 256 512; do
     sips -z "$((2*n))" "$((2*n))" packaging/OxPin.png --out "$icons/icon_${n}x${n}@2x.png" >/dev/null
 done
 iconutil -c icns "$icons" -o "$res/OxPin.icns"
-cp LICENSE PRIVACY.md THIRD-PARTY-NOTICES.txt dist/source.tar.gz "$res/"
-install -m755 target/debug/oxpin "$app/Contents/MacOS/OxPin"
+cp LICENSE PRIVACY.md packaging/preview/README.md packaging/preview/THIRD-PARTY-NOTICES.txt dist/source.tar.gz "$res/"
+install -m755 target/release/oxpin "$app/Contents/MacOS/OxPin"
 cat > "$app/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -62,5 +62,9 @@ guard owned.contains(where: { item in
 print("Visible OxPin settings window confirmed")
 SWIFT
 if /usr/sbin/screencapture -x -m "dist/macos-settings.png"; then sips -g pixelWidth dist/macos-settings.png; else echo 'No screen recording access in this guest'; fi
+clang -fobjc-arc -fblocks -Icrates/oxpin-native/native packaging/preview/mac-capture.m \
+    crates/oxpin-native/native/mac.m -framework AppKit -framework CoreGraphics \
+    -framework ScreenCaptureKit -framework Vision -framework Security -o "$RUNNER_TEMP/oxpin-probe"
+"$RUNNER_TEMP/oxpin-probe" "$pid"
 kill -0 "$pid"
 echo 'Installed app bundle launched'

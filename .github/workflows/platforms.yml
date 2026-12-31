@@ -18,6 +18,8 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_DEV_INCREMENTAL: "false"
       CARGO_TERM_COLOR: never
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -45,10 +47,20 @@ jobs:
             target/debug
             ~/.cargo/registry
           key: platform-kit-v1-${{ runner.os }}-${{ runner.arch }}
-      - name: Build the native application and run library tests
-        run: |
-          cargo build --locked -p oxpin
-          cargo test --locked --workspace --lib
+      - name: Test the application and native adapters
+        run: cargo test --locked --workspace --lib --bins
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: optimized
+        with:
+          path: target/release
+          key: platform-release-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+      - name: Build optimized desktop preview
+        run: cargo build --locked --release -p oxpin
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: steps.optimized.outputs.cache-hit != 'true'
+        with:
+          path: target/release
+          key: platform-release-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
       - name: Package and exercise the installed app
         env:
           LAB_RUNNER: ${{ runner.environment }}

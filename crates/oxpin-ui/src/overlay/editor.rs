@@ -572,7 +572,7 @@ impl OverlayWindow {
             self.rebuild(s);
             self.changed(s, cx)
         } else if !self.edit.pin_editor {
-            let sizing = key.modifiers.control || key.modifiers.shift;
+            let sizing = crate::shortcut(&key.modifiers) || key.modifiers.shift;
             let next = if sizing {
                 r.resize(
                     delta,

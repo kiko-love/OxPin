@@ -22,7 +22,7 @@ pub fn parse_hotkey(spec: &str) -> Result<HotKey, HotkeyError> {
             "CTRL" | "CONTROL" => modifiers |= Modifiers::CONTROL,
             "SHIFT" => modifiers |= Modifiers::SHIFT,
             "ALT" => modifiers |= Modifiers::ALT,
-            "WIN" | "SUPER" | "META" => modifiers |= Modifiers::META,
+            "WIN" | "SUPER" | "META" | "CMD" | "COMMAND" => modifiers |= Modifiers::META,
             _ => {
                 let code = parse_key(p).ok_or_else(|| HotkeyError::Parse(spec.into()))?;
                 if key.is_some() {
@@ -303,6 +303,14 @@ mod tests {
         assert_eq!(
             hk,
             HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyA)
+        );
+    }
+
+    #[test]
+    fn command_is_the_platform_modifier() {
+        assert_eq!(
+            parse_hotkey("Cmd+K").unwrap(),
+            parse_hotkey("Super+K").unwrap()
         );
     }
 
