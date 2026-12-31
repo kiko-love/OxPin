@@ -5407,6 +5407,7 @@ dependencies = [
  "oxpin-annotate",
  "oxpin-capture",
  "oxpin-config",
+ "oxpin-native",
  "oxpin-storage",
  "oxpin-system",
  "oxpin-ui",
@@ -5418,6 +5419,7 @@ version = "0.5.0"
 dependencies = [
  "async-channel",
  "base64 0.22.1",
+ "oxpin-native",
  "reqwest",
  "serde",
  "serde_json",
@@ -5431,6 +5433,7 @@ dependencies = [
 name = "oxpin-annotate"
 version = "0.5.0"
 dependencies = [
+ "oxpin-native",
  "tiny-skia",
  "windows 0.62.2",
 ]
@@ -5439,6 +5442,7 @@ dependencies = [
 name = "oxpin-capture"
 version = "0.5.0"
 dependencies = [
+ "oxpin-native",
  "thiserror 2.0.21",
  "windows 0.62.2",
 ]
@@ -5454,10 +5458,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxpin-native"
+version = "0.5.0"
+dependencies = [
+ "cc",
+ "zeroize",
+]
+
+[[package]]
 name = "oxpin-ocr"
 version = "0.5.0"
 dependencies = [
  "image",
+ "oxpin-native",
  "sha2",
  "windows 0.62.2",
 ]
@@ -5489,8 +5502,10 @@ dependencies = [
 name = "oxpin-system"
 version = "0.5.0"
 dependencies = [
+ "dirs 7.0.0",
  "global-hotkey",
  "muda",
+ "oxpin-native",
  "thiserror 2.0.21",
  "tray-icon",
  "windows 0.62.2",

@@ -86,6 +86,13 @@ impl SettingsWindow {
                             }),
                     )
                     .child(capture)
+                    .when(cfg!(target_os = "linux"), |el| {
+                        el.child(
+                            Button::new("quit-app")
+                                .label("退出")
+                                .on_click(|_, _, cx| cx.quit()),
+                        )
+                    })
             },
         );
         let startup = Self::item(cx, &["开机自启", "登录", "启动"], |this, cx| {
@@ -95,7 +102,7 @@ impl SettingsWindow {
                 .on_change(cx.listener(|this, on: &bool, w, cx| {
                     this.change(w, cx, |cfg| cfg.run_after_boot = *on);
                 }));
-            row("开机自启", "登录 Windows 后在系统托盘中运行", toggle, cx)
+            row("开机自启", "登录后在后台运行", toggle, cx)
         });
         let copy = Self::item(cx, &["剪贴板", "保存后自动复制"], |this, cx| {
             let toggle = Switch::new("auto-copy")
@@ -210,6 +217,10 @@ impl SettingsWindow {
                             })),cx)
                     }))
                     .item(Self::item(cx, &["预加载","识字","OCR"],|this,cx|{
+                        #[cfg(unix)]
+                        {let _=this;row("离线识字",if cfg!(target_os="macos"){"使用 macOS Vision 在本机识别"}else{"使用 Tesseract 在本机识别中英文"},div(),cx)}
+                        #[cfg(windows)]
+                        {
                         let modes=[Some(false),None,Some(true)];
                         let current=this.cfg().idle_ocr;
                         let desc=match current {
@@ -225,7 +236,7 @@ impl SettingsWindow {
                                     s.change(w,cx,|c|c.idle_ocr=modes[i]);
                                 }
                             }));
-                        row("识字加速",desc,group,cx)
+                        row("识字加速",desc,group,cx)}
                     }))
                     .item(Self::item(cx, &["截图延迟", "定时"], |this, cx| {
                         const DELAYS: [u32; 4] = [0, 100, 300, 1000];

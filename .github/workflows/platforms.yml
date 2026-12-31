@@ -25,7 +25,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends cmake clang libx11-dev libx11-xcb-dev libxtst-dev libxext-dev libxfixes-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libfontconfig-dev libssl-dev libasound2-dev libwayland-dev libvulkan-dev mesa-vulkan-drivers libpangocairo-1.0-0 libpango1.0-dev libsecret-1-dev libsecret-tools tesseract-ocr-eng tesseract-ocr-chi-sim fonts-noto-cjk xvfb xauth xdotool openbox xclip imagemagick
+          sudo apt-get install -y --no-install-recommends cmake clang libx11-dev libx11-xcb-dev libxtst-dev libxext-dev libxfixes-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libfontconfig-dev libssl-dev libasound2-dev libwayland-dev libvulkan-dev mesa-vulkan-drivers libpangocairo-1.0-0 libpango1.0-dev libsecret-1-dev libsecret-tools libtesseract-dev x11-xserver-utils tesseract-ocr-eng tesseract-ocr-chi-sim fonts-noto-cjk xvfb xauth xdotool openbox xclip imagemagick
       - name: Inspect compiler
         run: rustc -Vv
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -44,3 +44,33 @@ jobs:
             target/debug
             ~/.cargo/registry
           key: platform-kit-v1-${{ runner.os }}-${{ runner.arch }}
+      - name: Build the native application and run library tests
+        run: |
+          cargo build --locked -p oxpin
+          cargo test --locked --workspace --lib
+      - name: Package and exercise the installed app
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: |
+          mkdir -p dist
+          git archive --format=tar.gz --prefix=OxPin/ -o dist/source.tar.gz HEAD
+          if [ "$RUNNER_OS" = Linux ]; then bash packaging/preview/linux.sh; else bash packaging/preview/mac.sh; fi
+      - name: Capture preview evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: evidence-${{ runner.os }}
+          path: dist/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Retain validated preview packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: preview-${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/*.deb
+            dist/*.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

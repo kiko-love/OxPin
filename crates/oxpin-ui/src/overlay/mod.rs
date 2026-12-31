@@ -598,6 +598,7 @@ impl Render for OverlayWindow {
         let scale = window.scale_factor();
         let viewport = window.viewport_size();
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
+        #[cfg(windows)]
         if self.first.is_some() && self.quick_text {
             // WinML and the initial swapchain contend on cold Windows VMs.
             window.on_next_frame(|_, cx| {

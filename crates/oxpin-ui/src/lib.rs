@@ -38,10 +38,20 @@ pub(crate) fn image_from_rgba(
     })
 }
 fn native_id(window: &Window) -> Option<isize> {
-    let RawWindowHandle::Win32(w) = HasWindowHandle::window_handle(window).ok()?.as_raw() else {
-        return None;
-    };
-    Some(w.hwnd.get())
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        #[cfg(windows)]
+        RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+        #[cfg(target_os = "linux")]
+        RawWindowHandle::Xcb(w) => Some(w.window.get() as isize),
+        #[cfg(target_os = "linux")]
+        RawWindowHandle::Xlib(w) => Some(w.window as isize),
+        #[cfg(target_os = "macos")]
+        RawWindowHandle::AppKit(w) => {
+            // SAFETY: GPUI holds this borrowed NSView during the main-thread update.
+            Some(unsafe { oxpin_system::window_id(w.ns_view.as_ptr()) })
+        }
+        _ => None,
+    }
 }
 use settings::SettingsWindow;
 
@@ -116,12 +126,7 @@ impl Render for Surface {
 }
 
 fn place_window(window: &Window, place: PlaceOverlay, frame: Option<(u32, u32)>) -> bool {
-    if let Ok(handle) = HasWindowHandle::window_handle(window)
-        && let RawWindowHandle::Win32(native) = handle.as_raw()
-    {
-        return place(native.hwnd.get(), frame);
-    }
-    false
+    native_id(window).is_some_and(|id| place(id, frame))
 }
 
 async fn prepare(
@@ -150,7 +155,9 @@ fn monitor_settings(
     events: async_channel::Sender<UiEvent>,
 ) {
     cx.spawn(async move |cx| {
+        #[cfg(windows)]
         let start = Instant::now();
+        #[cfg(windows)]
         let mut warmed = None;
         let mut active = false;
         let mut warned = false;
@@ -166,7 +173,11 @@ fn monitor_settings(
                 let cfg = config.read().unwrap_or_else(|p| p.into_inner());
                 (cfg.hotkey_exceptions.clone(), cfg.idle_ocr)
             };
+            #[cfg(not(windows))]
+            let _ = idle;
+            #[cfg(windows)]
             let resident = idle == Some(true);
+            #[cfg(windows)]
             if idle != Some(false)
                 && !warmed.is_some_and(|full| full || !resident)
                 && start.elapsed().as_millis() >= 1800
@@ -219,6 +230,7 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
             );
             // Pay DirectWrite fallback initialization before the first live
             // overlay. No input, desktop pixels or screenshot cache involved.
+            #[cfg(windows)]
             cx.text_system().prewarm_fonts(&[
                 gpui_kit::font("Microsoft YaHei UI"),
                 gpui_kit::font("Segoe UI"),
@@ -386,6 +398,7 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 pins.suspend(false, cx);
                                 screen_handle = None;
                             }
+                            #[cfg(windows)]
                             if surface.is_none() {
                                 surface = prepare(cx, channels.place_overlay).await;
                             }

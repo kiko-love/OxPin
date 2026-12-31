@@ -44,6 +44,7 @@ pub struct Block {
     pub text: String,
 }
 
+#[cfg(windows)]
 fn windows_words(gray: &GrayImage) -> windows::core::Result<Vec<Block>> {
     let engine = engine()?;
     let im = prepare(gray.clone(), OcrEngine::MaxImageDimension()?);
@@ -78,6 +79,22 @@ fn windows_words(gray: &GrayImage) -> windows::core::Result<Vec<Block>> {
     Ok(out)
 }
 
+#[cfg(unix)]
+pub fn locate(rgba: &[u8], w: u32, h: u32) -> Result<Vec<Block>, String> {
+    let words = oxpin_native::recognize(rgba, w, h)?;
+    Ok(group(
+        words
+            .into_iter()
+            .map(|item| {
+                let [x, y, w, h] = item.rect;
+                Block {
+                    area: Area { x, y, w, h },
+                    text: item.text,
+                }
+            })
+            .collect(),
+    ))
+}
 fn group(mut words: Vec<Block>) -> Vec<Block> {
     words.sort_by_key(|b| b.area.y + b.area.h / 2);
     let mut rows: Vec<Vec<Block>> = Vec::new();
@@ -127,6 +144,7 @@ fn group(mut words: Vec<Block>) -> Vec<Block> {
 
 // Suppress continuous rules and bars without losing labels sharing the same
 // scan line. Counting the total ink on a row also erases dense text.
+#[cfg(any(test, windows))]
 fn clear_rules(line: &mut [u8], background: u8) {
     let min = (line.len() / 5).max(40);
     let mut start = 0;
@@ -142,6 +160,7 @@ fn clear_rules(line: &mut [u8], background: u8) {
 
 // Projection for clean forms and tabular screenshots, including mixed-script
 // systems with no matching OCR pack. Suppress full-width/height rules first.
+#[cfg(windows)]
 fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
     let (w, h) = gray.dimensions();
     if w < 12 || h < 10 || w > 5000 || h > 5000 {
@@ -222,6 +241,7 @@ fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
 
 /// Locate words in the OS recognizer, refine compact labels with the bundled
 /// reader. For isolated lines without a Windows language pack, use ink bands.
+#[cfg(windows)]
 pub fn locate(rgba: &[u8], w: u32, h: u32) -> Result<Vec<Block>, String> {
     if u64::from(w) * u64::from(h) > 24_000_000 {
         return Err("请缩小识别区域至 2400 万像素内".into());
@@ -255,6 +275,7 @@ pub fn locate(rgba: &[u8], w: u32, h: u32) -> Result<Vec<Block>, String> {
     }
     Ok(blocks)
 }
+#[cfg(windows)]
 fn same_digits(before: &str, after: &str) -> bool {
     before.len().abs_diff(after.len()) <= before.len() / 3 + 1
         && before

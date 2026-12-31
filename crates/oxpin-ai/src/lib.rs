@@ -1,6 +1,10 @@
 //! User-owned model routes and data-only actions. Credentials never enter
 //! settings or exports. No automatic tool execution, discovery or network I/O.
 mod client;
+#[cfg(windows)]
+mod vault;
+#[cfg(unix)]
+#[path = "keyring.rs"]
 mod vault;
 pub use client::{Event, Job, Request, Usage};
 use reqwest::Url;

@@ -1,18 +1,27 @@
 //! 桌面捕获及像素裁剪。GDI 提供 BGRA 预览和 RGBA 导出。
 
 mod desktop;
+#[cfg(unix)]
+mod desktop_backend;
+#[cfg(windows)]
 mod gdi;
 pub use desktop::Screen;
+#[cfg(unix)]
+pub use desktop_backend::{capture_desktop, capture_region};
+#[cfg(windows)]
 pub use gdi::{capture_desktop, capture_region};
 
 use thiserror::Error;
 
+#[cfg(windows)]
 pub use gdi::GdiBackend;
 
 #[derive(Debug, Error)]
 pub enum CaptureError {
     #[error("GDI 调用失败: {0}")]
     Gdi(String),
+    #[error("{0}")]
+    Desktop(String),
 }
 
 /// 一帧 RGBA8（自上而下、非预乘）屏幕图像，坐标为物理像素。
@@ -129,7 +138,14 @@ pub trait CaptureBackend: Send + Sync {
 
 /// 使用 GDI 捕获主显示器。
 pub fn best_backend() -> Box<dyn CaptureBackend> {
-    Box::new(GdiBackend)
+    #[cfg(windows)]
+    {
+        Box::new(GdiBackend)
+    }
+    #[cfg(unix)]
+    {
+        Box::new(desktop_backend::DesktopBackend)
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${LAB_RUNNER:-}" == github-hosted && "${GITHUB_REPOSITORY:-}" == kiko-love/OxPin ]]
+name=OxPin-0.5.0-preview-macos-$(uname -m)
+work="$RUNNER_TEMP/stage"
+app="$work/OxPin.app"
+res="$app/Contents/Resources"
+icons="$RUNNER_TEMP/OxPin.iconset"
+mkdir -p "$icons" "$res" "$app/Contents/MacOS" dist
+for n in 16 32 128 256 512; do
+    sips -z "$n" "$n" packaging/OxPin.png --out "$icons/icon_${n}x${n}.png" >/dev/null
+    sips -z "$((2*n))" "$((2*n))" packaging/OxPin.png --out "$icons/icon_${n}x${n}@2x.png" >/dev/null
+done
+iconutil -c icns "$icons" -o "$res/OxPin.icns"
+cp LICENSE PRIVACY.md THIRD-PARTY-NOTICES.txt dist/source.tar.gz "$res/"
+install -m755 target/debug/oxpin "$app/Contents/MacOS/OxPin"
+cat > "$app/Contents/Info.plist" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>OxPin</string>
+<key>CFBundleName</key><string>OxPin</string>
+<key>CFBundleExecutable</key><string>OxPin</string>
+<key>CFBundleIconFile</key><string>OxPin.icns</string>
+<key>CFBundleIdentifier</key><string>io.github.kiko-love.OxPin</string>
+<key>CFBundleShortVersionString</key><string>0.5.0</string>
+<key>CFBundleVersion</key><string>5001</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>NSScreenCaptureUsageDescription</key><string>OxPin 仅在你触发截图时读取屏幕，用于框选、标注和本地识字。</string>
+</dict></plist>
+EOF
+plutil -lint "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+codesign --verify --deep --strict --verbose "$app"
+ln -s /Applications "$work/Applications"
+hdiutil create -volname 'OxPin Preview' -srcfolder "$work" -format UDZO -ov "dist/$name.dmg"
+hdiutil verify "dist/$name.dmg"
+(cd dist && shasum -a 256 "$name.dmg" > "$name.dmg.sha256")
+mount="$RUNNER_TEMP/volume"
+hdiutil attach "dist/$name.dmg" -nobrowse -readonly -mountpoint "$mount"
+test ! -e /Applications/OxPin.app
+ditto "$mount/OxPin.app" /Applications/OxPin.app
+hdiutil detach "$mount"
+codesign --verify --deep --strict /Applications/OxPin.app
+cmp "$app/Contents/MacOS/OxPin" /Applications/OxPin.app/Contents/MacOS/OxPin
+/Applications/OxPin.app/Contents/MacOS/OxPin --settings > "$RUNNER_TEMP/oxpin.log" 2>&1 &
+pid=$!
+trap 'tail -55 "$RUNNER_TEMP/oxpin.log"; if kill -0 "$pid" 2>/dev/null; then kill "$pid"; fi' EXIT
+sleep 9
+kill -0 "$pid"
+if /usr/sbin/screencapture -x -m "dist/macos-settings.png"; then sips -g pixelWidth dist/macos-settings.png; else echo 'No screen recording access in this guest'; fi
+kill -0 "$pid"
+echo 'Installed app bundle launched'

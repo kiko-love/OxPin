@@ -236,6 +236,9 @@ pub fn validate_rules(rules: &str) -> bool {
         })
 }
 
+#[cfg(unix)]
+pub use oxpin_native::{epoch as clipboard_epoch, foreground as foreground_exe};
+#[cfg(windows)]
 pub fn foreground_exe() -> Option<String> {
     use windows::{
         Win32::{Foundation::CloseHandle, System::Threading::*, UI::WindowsAndMessaging::*},
@@ -265,6 +268,7 @@ pub fn foreground_exe() -> Option<String> {
     )
 }
 
+#[cfg(windows)]
 pub fn clipboard_epoch() -> u32 {
     // SAFETY: no clipboard access or ownership transfer.
     unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() }

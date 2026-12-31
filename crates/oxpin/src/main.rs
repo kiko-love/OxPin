@@ -1,5 +1,5 @@
 //! 系统资源和 GPUI Kit 共用主线程消息泵，UIA 与截图处理运行在独立线程。
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod controller;
 
 use std::cell::RefCell;
@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use anyhow::Context as _;
 use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
+#[cfg(not(target_os = "linux"))]
 use muda::MenuEvent;
 use oxpin_ui::{SettingsDeps, UiEvent};
 
@@ -94,7 +95,9 @@ fn main() -> anyhow::Result<()> {
             let _ = ui.try_send(UiEvent::Capture(Instant::now()));
         }
     }));
+    #[cfg(not(target_os = "linux"))]
     let ui = events.clone();
+    #[cfg(not(target_os = "linux"))]
     MenuEvent::set_event_handler(Some(move |ev: MenuEvent| {
         let command = match ev.id().as_ref() {
             "capture" => UiEvent::Capture(Instant::now()),
@@ -108,6 +111,7 @@ fn main() -> anyhow::Result<()> {
         };
         let _ = ui.try_send(command);
     }));
+    #[cfg(not(target_os = "linux"))]
     let _tray = oxpin_system::Tray::new("OxPin").context("创建托盘失败")?;
     let config = Arc::new(RwLock::new(config));
     let deps = SettingsDeps {
@@ -134,7 +138,9 @@ fn main() -> anyhow::Result<()> {
     };
     if let Some(warning) = warning {
         let _ = events.try_send(UiEvent::Error(warning));
-    } else if std::env::args().any(|arg| arg == "--settings") {
+    } else if std::env::args().any(|arg| arg == "--settings")
+        || (cfg!(unix) && !std::env::args().any(|arg| arg == "--background"))
+    {
         let _ = events.try_send(UiEvent::OpenSettings);
     }
     let shared = config.clone();

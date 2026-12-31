@@ -782,7 +782,7 @@ impl Desk {
             "model-save" => {
                 self.ai.save_model(w, cx)?;
                 self.status = if self.ai.draft(cx).has_key()? {
-                    "已保存，密钥由 Windows 凭据管理器保管"
+                    "已保存，密钥由 系统凭据管理器保管"
                 } else {
                     "已保存，当前配置未设置密钥"
                 }
