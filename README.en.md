@@ -12,16 +12,13 @@
 
 [简体中文](README.md) · English
 
-[Get OxPin](#get-oxpin) · [Quick start](#quick-start) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md) · [Contribute](CONTRIBUTING.md)
+**[Download for Windows x64 ↓](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip)** · [v0.2.0 preview](https://github.com/kiko-love/OxPin/releases/tag/v0.2.0) · [Quick start](#quick-start) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
 ## Get OxPin
 
-OxPin runs on Windows x64 with a Simplified Chinese interface.
-
-- **Published builds** include `OxPin-…-windows-x64.zip` and its `.sha256` checksum under **Assets** on [GitHub Releases](https://github.com/kiko-love/OxPin/releases).
-- **Before the first release or to try the latest changes**, sign in to GitHub and open the latest successful `main` run in [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain). Download `OxPin-windows-x64` under **Artifacts** and extract it to get both files.
+OxPin runs on Windows x64 with a Simplified Chinese interface. The [v0.2.0 portable ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip) (27.8 MiB) includes a Chinese and English OCR model. You can download it without signing in. This preview is unsigned. Check the ZIP against its [SHA-256 checksum](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip.sha256) before running the app.
 
 Extract the entire portable ZIP and keep the `models` folder beside `OxPin.exe`. Run `OxPin.exe` and right-click its tray icon for settings, active shortcuts or the exit command.
 
@@ -107,6 +104,8 @@ Run `./scripts/Build-Portable.ps1` in PowerShell 7 to build a ZIP with the execu
 Saved images go to the OxPin folder in Pictures by default. You can change the location on the 保存 page.
 
 ## Project
+
+To try unreleased changes, sign in to GitHub and open the latest successful `main` run in [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain). Download `OxPin-windows-x64` under **Artifacts** and extract it to get the portable ZIP and checksum.
 
 [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](SECURITY.md)
 
