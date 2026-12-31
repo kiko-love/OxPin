@@ -25,9 +25,14 @@ $real=$Scenario -eq 'real'
 $id=if ($real){'qwen-local'}else{'fixture'}
 $prompt=if($real){'用简体中文翻译以下文字。只输出译文，保留每一行。{{text}}'}else{'TASK-REVIEW {{text}}'}
 @{
-    models=@(@{name='本地助手';base='http://127.0.0.1:19383/v1';model=$id})
+    models=@(@{name='本地助手';base='http://127.0.0.1:19383/v1';model=$id},@{name='图片服务';base='http://127.0.0.1:19383/v1';model='fixture-vision';vision=$true;anthropic=$true;plain=$true})
     only_local=$true
-    actions=@(@{name='整理反馈';prompt=$prompt;shortcut=1},@{name='提取要点';prompt='TASK-SLOW {{text}}';shortcut=2})
+    actions=@(
+        @{name='整理反馈';prompt=$prompt;shortcut=1}
+        @{name='提取要点';prompt='TASK-SLOW {{text}}';shortcut=2}
+        @{name='说明配图';model='图片服务';prompt='TASK-IMAGE {{image}}';shortcut=3}
+        @{name='检查请求';prompt='TASK-ERROR {{text}}';shortcut=4}
+    )
 } |ConvertTo-Json -Depth 6 | Set-Content (Join-Path $folder 'ai.json') -Encoding utf8NoBOM
 if ($real) {
     $server=(Get-ChildItem 'runtime' -Recurse -Filter 'llama-server.exe' -File|Select-Object -First 1).FullName

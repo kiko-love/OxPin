@@ -73,10 +73,22 @@ partial class DesktopLab {
             bool real=mode=="real";
             if(mode=="actions"||real){
                 OpenAssistant(89); Proof(real?"local":"actions");
-                Tap(54); Proof("models");Tap(55);Proof("custom");
+                Tap(54); Proof("models");
+                if(!real){
+                    Ctrl(13);
+                    if(Received("probe"))throw new Exception("Probe sent before approval");
+                    Ctrl(13);Thread.Sleep(950);
+                    if(!Received("probe"))throw new Exception("Missing model connection probe");
+                }
+                Tap(55);Proof("custom");
                 Tap(53);
                 if(!real){
-                    Ctrl(50);Ctrl(13);Ctrl(13);Thread.Sleep(310);Tap(27);Thread.Sleep(420);
+                    Marker("untouched");
+                    Ctrl(52);Ctrl(13);Ctrl(13);Thread.Sleep(850);Proof("rejected");
+                    if(!Received("rejected") || Clipboard.GetText()!="untouched")throw new Exception("Error handling");
+                    Ctrl(50);Ctrl(13);Ctrl(13);Thread.Sleep(310);
+                    if(!Received("started"))throw new Exception("Expected in-flight slow request");
+                    Tap(27);Thread.Sleep(420);
                     if(!IsApp(GetForegroundWindow()))throw new Exception("Cancellation unexpectedly closed the panel");
                 }
                 Ctrl(49);Ctrl(13);Proof("action-review");
@@ -86,13 +98,19 @@ partial class DesktopLab {
                 string answer=Clipboard.GetText();
                 if(real){
                     Console.WriteLine("LOCAL model answer={0}",answer.Substring(0,Math.Min(170,answer.Length)).Replace("\n"," "));
-                    if(string.IsNullOrEmpty(answer)||answer=="clipboard-not-changed")throw new Exception("No local answer");
+                    if(string.IsNullOrEmpty(answer)||answer=="clipboard-not-changed"||!System.Text.RegularExpressions.Regex.IsMatch(answer,"[一-龥]{2}"))throw new Exception("No local answer");
                 }else{
                     if(answer!="已完成 · REV-804")throw new Exception("Unexpected streamed answer");
                     Thread.Sleep(9000);
                     if(Clipboard.GetText()!=answer)throw new Exception("Late overwrite");
                     Ctrl(67);if(Clipboard.GetText()!=answer)throw new Exception("Stale answer became active");
+                    if(!Received("slow"))throw new Exception("Delayed fixture never completed");
                     Console.WriteLine("ACTION exact, held request, cancellation and explicit copy verified");
+                    Ctrl(51);Ctrl(13);Proof("image-review");
+                    if(Received("vision"))throw new Exception("Image sent before approval");
+                    Ctrl(13);Thread.Sleep(1400);Ctrl(67);
+                    if(!Received("vision")||Clipboard.GetText()!="VISION-551")throw new Exception("Native image route failed");
+                    Console.WriteLine("VISION original PNG checked, no prior messages, native protocol verified");
                 }
                 if(!real)return 0;
                 Tap(52);

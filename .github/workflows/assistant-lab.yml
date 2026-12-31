@@ -1,8 +1,6 @@
 name: Selection assistant on Windows
 on:
-  push:
-    branches: [bench/desktop-v050]
-    paths: ['scripts/assistant/**', '.github/workflows/assistant-lab.yml']
+  workflow_call:
 permissions:
   contents: read
   actions: read
@@ -22,8 +20,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $run=52936974571
-          $sha='02e91539e1be7f12486ebe8be69913c9527f10f6'
+          $run=$env:GITHUB_RUN_ID
+          $sha=$env:GITHUB_SHA
           $head=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha
           if ($LASTEXITCODE -or $head -ne $sha){throw 'Unexpected source revision'}
           for($i=0;$i -lt 60;$i++){

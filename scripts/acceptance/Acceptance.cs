@@ -151,7 +151,9 @@ partial class DesktopLab{
             SetCursorPos(box.Left+120,box.Top+12);Thread.Sleep(250);
             var timer=Trigger();
             while(timer.ElapsedMilliseconds<1800&&!OutlinePainted(box)){Thread.Sleep(2);}
-            double t=Time(timer);bool visible=OutlinePainted(box);MouseClick(8,16);Thread.Sleep(380);
+            double t=Time(timer);bool visible=OutlinePainted(box);
+            if(!visible)Snapshot("cold-"+hwnd.ToInt64());
+            MouseClick(8,16);Thread.Sleep(380);
             var actual=Header(hwnd);
             Console.WriteLine("COLD {0},{1},{2},{3},{4},{5}",t,visible,actual.X,actual.Y,actual.Width,actual.Height);
             return visible&&actual==box?0:1;
