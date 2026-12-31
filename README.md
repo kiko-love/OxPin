@@ -12,16 +12,13 @@
 
 简体中文 · [English](README.en.md)
 
-[获取 OxPin](#获取-oxpin) · [快速上手](#快速上手) · [从源码运行](#从源码运行) · [隐私说明](PRIVACY.md) · [参与贡献](CONTRIBUTING.md)
+**[下载 Windows x64 便携版 ↓](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip)** · [v0.2.0 公开测试版](https://github.com/kiko-love/OxPin/releases/tag/v0.2.0) · [快速上手](#快速上手) · [从源码运行](#从源码运行) · [隐私说明](PRIVACY.md) · [参与贡献](CONTRIBUTING.md)
 
 </div>
 
 ## 获取 OxPin
 
-OxPin 运行在 Windows x64 上，界面为简体中文。
-
-- **发布版本**可在 [GitHub Releases](https://github.com/kiko-love/OxPin/releases) 的 **Assets** 中下载 `OxPin-…-windows-x64.zip` 和同名的 `.sha256` 校验文件。
-- **首发前或试用最新改动**，登录 GitHub，打开 [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain) 最近一次成功的 `main` 构建。在 **Artifacts** 中下载 `OxPin-windows-x64`，解压一层即可得到上述两个文件。
+OxPin 运行在 Windows x64 上，界面为简体中文。[v0.2.0 便携包](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip)（27.8 MiB）内置中英文识别模型，无需登录即可下载。此测试版尚未进行 Windows 代码签名，运行前可用 [SHA-256 校验文件](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip.sha256) 核对下载内容。
 
 完整解压便携包，保留 `OxPin.exe` 旁的 `models` 文件夹。运行 `OxPin.exe` 后，右键系统托盘中的 OxPin 图标可打开设置、查看快捷键或退出。
 
@@ -114,6 +111,8 @@ cargo run --release --locked -p oxpin -- --settings
 默认图片目录为系统「图片」下的 `OxPin` 文件夹，可在「设置 → 保存」中更改。
 
 ## 开发与反馈
+
+如需试用尚未发布的改动，登录 GitHub，打开 [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain) 最近一次成功的 `main` 构建。在 **Artifacts** 中下载 `OxPin-windows-x64`，解压一层即可得到便携包和校验文件。
 
 - [变更记录](CHANGELOG.md) · 当前版本的功能范围
 - [贡献指南](CONTRIBUTING.md) · 本地检查、测试和提交变更
