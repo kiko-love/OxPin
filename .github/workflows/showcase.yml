@@ -1,0 +1,49 @@
+name: Capture README scenes
+on:
+  push:
+    branches: [bench/desktop-v050]
+    paths: ['scripts/showcase/**', '.github/workflows/showcase.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        style: [light, dark]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check and fetch the exact tested desktop build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run=52954374923
+          $sha='1a6c26b5199effeece0f1eb26e5bdd693558b1df'
+          $head=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha
+          if ($LASTEXITCODE -or $head -ne $sha){throw 'Unexpected source revision'}
+          gh run download $run -n release -D lab/OxPin
+          if ($LASTEXITCODE -or (Get-Content lab/OxPin/commit.txt) -ne $sha){throw 'Package verification failed'}
+      - name: Verify the CPU runtime and local Qwen 2.5 weights
+        if: matrix.style == 'light'
+        run: |
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' --max-time 240 --retry 3 -o runtime.zip 'https://github.com/ggml-org/llama.cpp/releases/download/b13852/llama-b13852-bin-win-cpu-x64.zip'
+          if ($LASTEXITCODE -or (Get-FileHash runtime.zip).Hash -ne 'd3d98dda9616ec12ae3da1640e3b677a84c7945a8c1b79fcd5b937a61e8969d8'){throw 'Runtime integrity'}
+          Expand-Archive runtime.zip -DestinationPath runtime
+          curl.exe -fsSL --proto '=https' --proto-redir '=https' --max-time 460 --retry 2 -o model.gguf 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf'
+          if ($LASTEXITCODE -or (Get-FileHash model.gguf).Hash -ne '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e'){throw 'Model integrity'}
+      - name: Capture the synthetic desktop
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: ./scripts/showcase/Run.ps1 -Style ${{ matrix.style }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: showcase-${{ matrix.style }}
+          path: showcase-*.png
+          retention-days: 1
+          if-no-files-found: error
