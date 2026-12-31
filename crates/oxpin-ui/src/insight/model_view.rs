@@ -343,7 +343,25 @@ impl Desk {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(div().font_semibold().child("原位翻译"))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(div().font_semibold().child("原位翻译"))
+                            .child(
+                                div()
+                                    .rounded_md()
+                                    .bg(cx.theme().muted)
+                                    .px_2()
+                                    .py_0p5()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(if self.picked.is_empty() {
+                                        format!("共 {} 段", self.blocks.len())
+                                    } else {
+                                        format!("已选 {} 段", self.picked.len())
+                                    }),
+                            ),
+                    )
                     .child(b("all", "选择全部")),
             )
             .child(
@@ -357,13 +375,22 @@ impl Desk {
         let mut rows = v_flex().gap_2();
         for (i, block) in self.blocks.iter().enumerate() {
             let selected = self.picked.contains(&i);
+            let area = block.area;
+            let accent = cx.theme().primary;
             let mut row = v_flex()
                 .id(("pair", i))
-                .p_2()
+                .px_3()
+                .py_2()
+                .cursor_pointer()
+                .hover(move |s| s.border_color(accent))
+                .on_hover(cx.listener(move |s, over: &bool, _, cx| {
+                    s.hover = over.then_some(area);
+                    cx.notify();
+                }))
                 .gap_1()
                 .rounded_md()
                 .border_1()
-                .border_color(if selected {
+                .border_color(if selected || a.editing == Some(i) {
                     cx.theme().primary
                 } else {
                     cx.theme().border
@@ -371,14 +398,34 @@ impl Desk {
                 .child(self.hint(block.text.clone(), cx));
             if let Some(value) = a.lines.get(&i) {
                 row = row
-                    .child(div().text_sm().child(value.clone()))
-                    .cursor_pointer()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_start()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .font_semibold()
+                                    .child(value.clone()),
+                            )
+                            .child(
+                                Icon::new(Glyph::Pencil)
+                                    .small()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                    )
                     .on_click(cx.listener(move |s, _, w, cx| {
                         s.ai.editing = Some(i);
                         let value = s.ai.lines[&i].clone();
-                        s.ai.edit.update(cx, |e, cx| e.set_value(value, w, cx));
+                        s.ai.edit.update(cx, |e, cx| {
+                            e.set_value(value, w, cx);
+                            e.focus(w, cx)
+                        });
                         cx.notify()
                     }));
+            } else {
+                row = row.on_click(cx.listener(move |s, _, w, cx| s.pick(i, w, cx)));
             }
             rows = rows.child(row);
         }
@@ -409,10 +456,21 @@ impl Desk {
             );
         }
         panel
-            .child(self.hint("点图选择局部，按住空格对照原图。空选时处理全部文字。", cx))
+            .child(self.hint(
+                if a.rendered.is_some() {
+                    "点选图片可局部重译，按住空格对照原图。"
+                } else {
+                    "点选文字段落，未选择时翻译全部。"
+                },
+                cx,
+            ))
             .child(self.send_bar(
                 if self.picked.is_empty() {
-                    "翻译全部"
+                    if a.rendered.is_some() {
+                        "重新翻译"
+                    } else {
+                        "翻译全部"
+                    }
                 } else {
                     "翻译所选"
                 },

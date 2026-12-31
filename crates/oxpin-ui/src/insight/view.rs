@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::button::ButtonGroup;
 use gpui_kit::prelude::FluentBuilder;
 
 impl Desk {
@@ -14,6 +15,9 @@ impl Desk {
             .on_click(cx.listener(move |s, _, w, cx| s.action(id, w, cx)));
         let icon = match id {
             "words" => Some(Glyph::ScanText),
+            "copy-picture" => Some(Glyph::Copy),
+            "pin-lines" => Some(Glyph::Pin),
+            "save-lines" => Some(Glyph::Download),
             "table" => Some(Glyph::Grid2x2),
             "privacy" => Some(Glyph::Shield),
             "translate" => Some(Glyph::Languages),
@@ -30,7 +34,14 @@ impl Desk {
         };
         if matches!(
             id,
-            "copy" | "mask-copy" | "xlsx" | "send" | "model-save" | "action-save" | "approve"
+            "copy"
+                | "copy-picture"
+                | "mask-copy"
+                | "xlsx"
+                | "send"
+                | "model-save"
+                | "action-save"
+                | "approve"
         ) {
             b.primary()
         } else if matches!(
@@ -51,7 +62,7 @@ impl Desk {
             ))
         }
     }
-    fn pick(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         if self.page == Page::Privacy {
             if !self.hidden.insert(i) {
                 self.hidden.remove(&i);
@@ -72,6 +83,8 @@ impl Desk {
         let (iw, ih) = (self.frame.width as f32, self.frame.height as f32);
         let scale = (vw / iw).min(vh / ih).min(1.75) * self.zoom;
         let (width, height) = (iw * scale, ih * scale);
+        let translated = self.page == Page::Translate && self.ai.rendered.is_some();
+        let original = self.ai.compare || self.ai.original_view;
         let mut pane = div()
             .id("selection-image")
             .relative()
@@ -80,7 +93,7 @@ impl Desk {
             .h(px(height))
             .shadow_md()
             .child(
-                img(if self.page == Page::Translate && !self.ai.compare {
+                img(if translated && !original {
                     self.ai
                         .rendered
                         .as_ref()
@@ -139,7 +152,7 @@ impl Desk {
                         .bg(rgba(0xff892531)),
                 );
             }
-        } else if self.page != Page::Table && !self.ai.compare {
+        } else if self.page != Page::Table && !(translated && original) {
             for (i, block) in self.blocks.iter().enumerate() {
                 let a = block.area.pad(
                     if self.page == Page::Privacy { 4 } else { 2 },
@@ -148,13 +161,14 @@ impl Desk {
                 );
                 let mark = self.page == Page::Privacy && self.hidden.contains(&i);
                 let selected = self.picked.contains(&i) && self.page != Page::Privacy;
+                let linked = self.page == Page::Translate && self.hover == Some(block.area);
                 let clean = matches!(self.page, Page::Translate | Page::Chat);
                 let layer = rect(a)
                     .id(("block", i))
                     .cursor_pointer()
                     .rounded_xs()
                     .border_1()
-                    .border_color(if selected {
+                    .border_color(if selected || linked {
                         theme.primary
                     } else {
                         rgba(if clean { 0 } else { 0x3594ed80 }).into()
@@ -162,15 +176,17 @@ impl Desk {
                     .bg(if mark {
                         rgba(0x18202dff)
                     } else if selected {
-                        rgba(0xff913450)
+                        rgba(0xff913432)
+                    } else if linked {
+                        rgba(0xff913416)
                     } else {
                         rgba(if clean { 0 } else { 0x3594ed0d })
                     })
                     .hover(|s| {
-                        s.border_color(rgb(0x0084ff)).bg(if mark {
+                        s.border_color(theme.primary).bg(if mark {
                             rgba(0x18202dff)
                         } else {
-                            rgba(0x3594ed2a)
+                            rgba(0xff913425)
                         })
                     })
                     .on_click(cx.listener(move |s, _, w, cx| s.pick(i, w, cx)));
@@ -230,6 +246,8 @@ impl Desk {
             .p_3()
             .gap_3()
             .bg(theme.muted)
+            .border_r_1()
+            .border_color(theme.border)
             .child(
                 h_flex()
                     .justify_between()
@@ -239,6 +257,31 @@ impl Desk {
                             .text_color(theme.muted_foreground)
                             .child(format!("{} × {} px", self.frame.width, self.frame.height)),
                     )
+                    .when(translated, |bar| {
+                        bar.child(
+                            ButtonGroup::new("translation-view")
+                                .outline()
+                                .child(
+                                    Button::new("source")
+                                        .small()
+                                        .label("原图")
+                                        .selected(original),
+                                )
+                                .child(
+                                    Button::new("result")
+                                        .small()
+                                        .label("译图")
+                                        .selected(!original),
+                                )
+                                .on_click(cx.listener(|s, chosen: &Vec<usize>, w, cx| {
+                                    if let Some(&i) = chosen.first() {
+                                        s.ai.original_view = i == 0;
+                                        w.focus(&s.focus, cx);
+                                        cx.notify()
+                                    }
+                                })),
+                        )
+                    })
                     .child(
                         h_flex()
                             .gap_1()
@@ -521,6 +564,12 @@ impl Render for Desk {
                     "7" => "actions",
                     "c" if s.page == Page::Chat && e.keystroke.modifiers.control => "answer-copy",
                     "p" if s.page == Page::Translate => "copy-picture",
+                    "c" if s.page == Page::Translate
+                        && e.keystroke.modifiers.control
+                        && s.ai.rendered.is_some() =>
+                    {
+                        "copy-picture"
+                    }
                     "s" if s.page == Page::Chat && s.ai.job.is_some() => "cancel",
                     "enter" if e.keystroke.modifiers.control => match s.page {
                         Page::Table => "xlsx",

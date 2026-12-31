@@ -105,6 +105,7 @@ pub(super) struct Assistant {
     pub editing: Option<usize>,
     pub rendered: Option<(Arc<CaptureFrame>, Arc<RenderImage>)>,
     pub compare: bool,
+    pub original_view: bool,
     pub output_hint: Output,
     pub sheet_proposal: Option<Vec<Vec<String>>>,
 }
@@ -186,6 +187,7 @@ impl Assistant {
             editing: None,
             rendered: None,
             compare: false,
+            original_view: false,
             output_hint: Output::Panel,
             sheet_proposal: None,
         }
@@ -747,15 +749,18 @@ impl Desk {
         });
         self.busy = true;
         self.ai.rendered = None;
+        self.ai.original_view = false;
+        self.ai.editing = None;
+        self.hover = None;
         cx.spawn(async move |this, cx| {
             let (frame, img, missed) = task.await;
             let _ = this.update(cx, |s, cx| {
                 s.busy = false;
                 s.ai.rendered = Some((frame, img));
                 s.status = if missed == 0 {
-                    "按住空格对照原图，点译文可编辑".into()
+                    "点译文编辑，按住空格查看原图，Ctrl+C 复制译图".into()
                 } else {
-                    format!("有 {missed} 段空间不足，保留原文并在右侧展示译文")
+                    format!("有 {missed} 段背景或空间不适合覆盖，译文保留在右侧")
                 };
                 cx.notify();
             });
@@ -927,10 +932,14 @@ impl Desk {
             "update-line" => {
                 let i = self.ai.editing.ok_or("请先选择译文")?;
                 let v = self.ai.edit.read(cx).value().to_string();
+                if self.busy || self.ai.job.is_some() {
+                    return Err("请等待本次翻译完成".into());
+                }
                 if v.trim().is_empty() {
                     return Err("译文不能为空".into());
                 }
                 self.ai.lines.insert(i, v);
+                w.focus(&self.focus, cx);
                 self.render_translation(cx);
             }
             "copy-lines" => self.copy(

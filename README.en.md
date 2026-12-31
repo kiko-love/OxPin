@@ -44,7 +44,7 @@ Build this branch from source to try the features below. The downloadable ZIP is
 - Press `O` on a selection or finish a scroll to preview PNG, JPEG or image-only PDF. Click the PDF preview to add or remove page breaks. Press Enter to save. The pixel cache is limited to 224 MiB. Above 96 MiB, save directly to PNG or PDF.
 - Press `Q` to read one QR code or barcode offline. Use `Ctrl+Enter` to copy the result. Links stay closed.
 - Shift-drag on a pin for a cropped copy, Ctrl-click to select several pins, `A` to arrange, `U` to restore and `H` to isolate one pin.
-- In capture settings, enter `Code.exe=F1,F3; game.exe` to release F1 and F3 in the first application and all registered shortcuts in the second. Optional OCR preloading trades memory for a shorter first wait.
+- In capture settings, enter `Code.exe=F1,F3; game.exe` to release F1 and F3 in the first application and all registered shortcuts in the second. New profiles use balanced OCR startup, warming Windows ML with a blank sample and releasing the unused model. Choose on-demand loading to avoid warmup or keep the model resident for faster first use. Existing preferences are preserved.
 
 ### Selection assistant
 

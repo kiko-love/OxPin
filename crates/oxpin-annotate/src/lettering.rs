@@ -165,38 +165,6 @@ pub fn replace_line(pixels: &mut [u8], w: u32, rect: [u32; 4], label: &str) -> b
     {
         return false;
     }
-    let mut channels = [
-        Vec::with_capacity(32),
-        Vec::with_capacity(32),
-        Vec::with_capacity(32),
-    ];
-    for i in 0..16 {
-        let dx = i * (width - 1) / 15;
-        for yy in [y, y + height - 1] {
-            let off = ((yy * w + x + dx) * 4) as usize;
-            for j in 0..3 {
-                channels[j].push(pixels[off + j]);
-            }
-        }
-    }
-    let bg = channels.map(|mut c| *c.select_nth_unstable(16).1);
-    let mut ink = if bg.iter().map(|n| *n as u32).sum::<u32>() > 380 {
-        [22, 25, 29]
-    } else {
-        [245, 245, 245]
-    };
-    let mut best = 80;
-    for j in y..y + height {
-        for i in x..x + width {
-            let off = ((j * w + i) * 4) as usize;
-            let rgb = [pixels[off], pixels[off + 1], pixels[off + 2]];
-            let distance = (0..3).map(|k| rgb[k].abs_diff(bg[k]) as u32).sum::<u32>();
-            if distance > best {
-                best = distance;
-                ink = rgb;
-            }
-        }
-    }
     // Match the original ink height, without counting the font's leading.
     // Downsample a larger mask with area averages for readable small CJK type.
     let Some(m) = font_mask(
@@ -223,6 +191,9 @@ pub fn replace_line(pixels: &mut [u8], w: u32, rect: [u32; 4], label: &str) -> b
     if hh < 8 || hh > height || ww == 0 || ww > width {
         return false;
     }
+    let Some(ink) = crate::background::restore(pixels, w, rect) else {
+        return false;
+    };
     let top = (height - hh) / 2;
     for j in 0..height {
         for i in 0..width {
@@ -245,9 +216,9 @@ pub fn replace_line(pixels: &mut [u8], w: u32, rect: [u32; 4], label: &str) -> b
             };
             for k in 0..3 {
                 pixels[off + k] =
-                    ((u32::from(bg[k]) * (255 - a) + u32::from(ink[k]) * a + 127) / 255) as u8;
+                    ((u32::from(pixels[off + k]) * (255 - a) + u32::from(ink[k]) * a + 127) / 255)
+                        as u8;
             }
-            pixels[off + 3] = 255;
         }
     }
     true
