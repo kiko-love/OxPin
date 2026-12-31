@@ -1,0 +1,73 @@
+name: Capture while streaming on Windows
+on:
+  push:
+    branches: [bench/desktop-v050]
+    paths: ['scripts/concurrency/**', '.github/workflows/concurrency-lab.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [one, two]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check and fetch the exact tested desktop build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run=52939428485
+          $sha='ea6e9852459849b049d3b69585f9ed62a1b2408b'
+          $head=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha
+          if ($LASTEXITCODE -or $head -ne $sha){throw 'Unexpected source revision'}
+          for($i=0;$i -lt 60;$i++){
+            $names=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[].name'
+            if($names -contains 'release'){break}
+            Start-Sleep -Seconds 16
+          }
+          gh run download $run -n release -D lab/OxPin
+          if ($LASTEXITCODE -or (Get-Content lab/OxPin/commit.txt) -ne $sha){throw 'Package verification failed'}
+      - name: Compare idle, streaming, streaming, idle on one guest
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: |
+          if ($env:LAB_RUNNER -ne 'github-hosted' -or $env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or
+              $env:GITHUB_REF -ne 'refs/heads/bench/desktop-v050' -or ![Environment]::UserInteractive -or
+              (Get-Process -Id $PID).SessionId -eq 0) {throw 'Wrong runner'}
+          $d=$env:RUNNER_TEMP
+          $folder=Join-Path $env:APPDATA 'OxPin'
+          [void][IO.Directory]::CreateDirectory($folder)
+          $config=Join-Path $folder 'ai.json'
+          if (Test-Path $config){throw 'Expected clean machine'}
+          @{
+            models=@(@{name='Local';base='http://127.0.0.1:19383/v1';model='fixture'})
+            only_local=$true
+            actions=@(@{name='Stream';prompt='REPLY {{text}}';shortcut=1})
+          } | ConvertTo-Json -Depth 5 | Set-Content $config -Encoding utf8NoBOM
+          $hostPath=Join-Path $d 'stress-compile.exe'
+          $lab=Resolve-Path 'scripts/lab'
+          $wpf="$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\WPF"
+          & "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:exe /main:LoadTest /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/reference:$wpf\UIAutomationClient.dll" "/reference:$wpf\UIAutomationTypes.dll" "/reference:$wpf\WindowsBase.dll" "/out:$hostPath" "$lab\DesktopLab.cs" "$lab\Scenes.cs" "$lab\Quick.cs" "$lab\Studio.cs" "scripts/assistant\AssistantTests.cs" "scripts\concurrency\Concurrent.cs"
+          if($LASTEXITCODE){throw 'Lab compile failed'}
+          $server=Start-Process -FilePath python.exe -ArgumentList 'scripts/concurrency/stream.py' -PassThru -WindowStyle Hidden
+          $app=Start-Process -FilePath (Resolve-Path 'lab/OxPin/oxpin.exe').Path -WorkingDirectory (Resolve-Path 'lab/OxPin').Path -WindowStyle Hidden -PassThru
+          Start-Sleep -Seconds 6
+          if($server.HasExited -or $app.HasExited){throw 'Guest did not start'}
+          & $hostPath | Tee-Object -FilePath cases.log
+          if($LASTEXITCODE){throw 'Stress test failed'}
+          $measured=@(Get-Content cases.log | Where-Object {$_ -match '^SAMPLE OxPin,[1-9]'})
+          if ($measured.Count -ne 100 -or ($measured | Where-Object {!$_.EndsWith(',551,341,0')})) {
+            throw 'Screenshot count or pixels differ'
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: concurrent-${{ matrix.scenario }}
+          path: fixture-studio-assist-*.png
+          retention-days: 1
