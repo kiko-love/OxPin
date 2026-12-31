@@ -12,7 +12,7 @@
 
 [简体中文](README.md) · English
 
-**[Download v0.5.0 · Windows x64 ↓](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip)** · [Quick start](#quick-start) · [Selection assistant](#selection-assistant) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md)
+**[Windows x64 installer ↓](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe)** · [Portable ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) · [Quick start](#quick-start) · [Selection assistant](#selection-assistant) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md)
 
 </div>
 
@@ -20,21 +20,26 @@
 
 OxPin runs on Windows x64 with a Simplified Chinese interface. Capture, annotation, pins, OCR and table extraction work offline without an account. Translation and custom actions use a local or remote model of your choice.
 
-**[v0.5.0 release notes](https://github.com/kiko-love/OxPin/releases/tag/v0.5.0)** · [Portable ZIP (27.6 MiB)](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) · [SHA-256 checksum](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip.sha256) · [All releases](https://github.com/kiko-love/OxPin/releases)
+**[v0.5.0 release notes](https://github.com/kiko-love/OxPin/releases/tag/v0.5.0)** · [All releases](https://github.com/kiko-love/OxPin/releases)
 
-Extract the entire ZIP. Keep the `models` folder next to `OxPin.exe`. Run `OxPin.exe` and press `F1` to capture. Right-click the tray icon to check shortcuts, open settings or quit.
+| Edition | Download | Verify |
+| --- | --- | --- |
+| **Installer** · Start menu entry and optional desktop shortcut | [Setup.exe (24.3 MiB)](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe) | [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe.sha256) |
+| **Portable** · No installation needed | [ZIP (27.6 MiB)](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) | [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip.sha256) |
 
-To upgrade, quit the previous version and extract the new ZIP into a new folder. Settings and history stay in your user profile.
+Run Setup to install for your account. For the portable edition, extract the full ZIP and keep `models` next to `OxPin.exe`. Launch OxPin and press `F1` to capture. Right-click the tray icon for settings or to quit.
+
+Quit the running version before upgrading or switching editions. Both editions share your settings and history. Uninstalling keeps this data. See [Privacy](PRIVACY.md) for cleanup instructions.
 
 <details>
 <summary>Verify the download and troubleshoot startup</summary>
 
-The Windows binary is unsigned. Download the ZIP and its `.sha256` file to the same folder. Open PowerShell there and run the commands below. A result of `True` means the checksum matches.
+Both downloads are unsigned. Save your download and the `.sha256` file from the same row in one folder. Open PowerShell there. For the portable edition, replace the filename on the first line with `OxPin-0.5.0-windows-x64.zip`. A result of `True` means the checksum matches.
 
 ```powershell
-$zip = '.\OxPin-0.5.0-windows-x64.zip'
-$expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw) -split '\s+')[0]
-(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -eq $expected
+$file = '.\OxPin-0.5.0-windows-x64-setup.exe'
+$expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
+(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
 
 If Windows reports a missing `VCRUNTIME140.dll`, install the [Microsoft Visual C++ v14 runtime for x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170). If another app uses `F1`, OxPin tries alternatives such as `Ctrl+Alt+O`. Find the active shortcut in 设置 → 截图.
