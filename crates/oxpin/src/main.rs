@@ -70,6 +70,10 @@ fn main() -> anyhow::Result<()> {
         HOTKEY_ID.store(key.id(), Ordering::Release);
     }
     // 仅在可用时注册识字热键。注册失败不影响常规截图，设置页仍保留按钮。
+    // Ctrl+Alt+T normally launches a terminal on Linux desktops.
+    #[cfg(target_os = "linux")]
+    const OCR_KEY: &str = "Ctrl+Alt+R";
+    #[cfg(not(target_os = "linux"))]
     const OCR_KEY: &str = "Ctrl+Alt+T";
     let text_hotkey = oxpin_system::HotkeyManager::new(OCR_KEY).ok();
     let text_id = text_hotkey
@@ -114,7 +118,7 @@ fn main() -> anyhow::Result<()> {
         };
         let _ = ui.try_send(command);
     }));
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     let _tray = oxpin_system::Tray::new("OxPin").context("创建托盘失败")?;
     let config = Arc::new(RwLock::new(config));
     let deps = SettingsDeps {
@@ -142,7 +146,8 @@ fn main() -> anyhow::Result<()> {
     if let Some(warning) = warning {
         let _ = events.try_send(UiEvent::Error(warning));
     } else if std::env::args().any(|arg| arg == "--settings")
-        || (cfg!(unix) && !std::env::args().any(|arg| arg == "--background"))
+        || cfg!(target_os = "linux")
+        || (cfg!(target_os = "macos") && !std::env::args().any(|arg| arg == "--background"))
     {
         let _ = events.try_send(UiEvent::OpenSettings);
     }

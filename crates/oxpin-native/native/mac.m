@@ -4,7 +4,8 @@
 #import <Security/Security.h>
 #include "host.h"
 
-void ox_start(void){@autoreleasepool{[NSApplication sharedApplication];}}
+// GPUI must create its own NSApplication subclass before any AppKit services.
+void ox_start(void){}
 static double scale(void){
     CGDirectDisplayID main=CGMainDisplayID();
     CGDisplayModeRef mode=CGDisplayCopyDisplayMode(main);

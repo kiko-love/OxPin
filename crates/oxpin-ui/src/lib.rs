@@ -223,6 +223,13 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
+            // AppKit must have GPUI's application delegate before creating NSStatusItem.
+            #[cfg(target_os = "macos")]
+            let tray = oxpin_system::Tray::new("OxPin").map_err(|err| {
+                let _ = channels
+                    .events
+                    .try_send(UiEvent::Error(format!("创建菜单栏图标失败: {err}")));
+            });
             component::set_locale("zh-CN");
             theme::apply(
                 config.read().unwrap_or_else(|p| p.into_inner()).appearance,
@@ -249,6 +256,8 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
             let mut editing = None;
             let _ = channels.events.try_send(UiEvent::Prepare);
             cx.spawn(async move |cx| {
+                #[cfg(target_os = "macos")]
+                let _tray = tray;
                 while let Ok(event) = channels.inbox.recv().await {
                     match event {
                         UiEvent::Long(frame, area, horizontal) => {

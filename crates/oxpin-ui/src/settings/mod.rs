@@ -72,6 +72,17 @@ impl SettingsWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        #[cfg(target_os = "linux")]
+        {
+            // There is no tray on X11. Keep a taskbar entry for settings and Exit.
+            window.on_window_should_close(cx, |w, _| {
+                w.minimize_window();
+                false
+            });
+            if std::env::args().any(|arg| arg == "--background") {
+                window.on_next_frame(|w, _| w.minimize_window());
+            }
+        }
         let cfg = config.read().unwrap_or_else(|p| p.into_inner()).clone();
         let dir = cx.new(|cx| {
             InputState::new(window, cx)

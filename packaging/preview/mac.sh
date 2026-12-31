@@ -44,11 +44,23 @@ ditto "$mount/OxPin.app" /Applications/OxPin.app
 hdiutil detach "$mount"
 codesign --verify --deep --strict /Applications/OxPin.app
 cmp "$app/Contents/MacOS/OxPin" /Applications/OxPin.app/Contents/MacOS/OxPin
-/Applications/OxPin.app/Contents/MacOS/OxPin --settings > "$RUNNER_TEMP/oxpin.log" 2>&1 &
+RUST_BACKTRACE=1 /Applications/OxPin.app/Contents/MacOS/OxPin --settings > "$RUNNER_TEMP/oxpin.log" 2>&1 &
 pid=$!
 trap 'tail -55 "$RUNNER_TEMP/oxpin.log"; if kill -0 "$pid" 2>/dev/null; then kill "$pid"; fi' EXIT
 sleep 9
 kill -0 "$pid"
+swift - "$pid" <<'SWIFT'
+import Foundation
+import CoreGraphics
+let pid = Int(CommandLine.arguments[1])!
+let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)! as! [[String: Any]]
+let owned = windows.filter { ($0[kCGWindowOwnerPID as String] as? Int) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }
+guard owned.contains(where: { item in
+    let r = item[kCGWindowBounds as String] as? [String:NSNumber]
+    return (r?["Width"]?.intValue ?? 0) >= 720 && (r?["Height"]?.intValue ?? 0) >= 500
+}) else { print("No visible OxPin settings window"); exit(1) }
+print("Visible OxPin settings window confirmed")
+SWIFT
 if /usr/sbin/screencapture -x -m "dist/macos-settings.png"; then sips -g pixelWidth dist/macos-settings.png; else echo 'No screen recording access in this guest'; fi
 kill -0 "$pid"
 echo 'Installed app bundle launched'

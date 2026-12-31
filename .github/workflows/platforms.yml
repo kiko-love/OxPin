@@ -26,7 +26,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends cmake clang libx11-dev libx11-xcb-dev libxtst-dev libxext-dev libxfixes-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libfontconfig-dev libssl-dev libasound2-dev libwayland-dev libvulkan-dev mesa-vulkan-drivers libpangocairo-1.0-0 libpango1.0-dev libsecret-1-dev libsecret-tools libtesseract-dev x11-xserver-utils tesseract-ocr-eng tesseract-ocr-chi-sim fonts-noto-cjk xvfb xauth xdotool openbox xclip imagemagick
+          sudo apt-get install -y --no-install-recommends cmake clang libx11-dev libx11-xcb-dev libxtst-dev libxext-dev libxfixes-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libfontconfig-dev libssl-dev libasound2-dev libwayland-dev libvulkan-dev mesa-vulkan-drivers libpangocairo-1.0-0 libpango1.0-dev libsecret-1-dev libsecret-tools libtesseract-dev x11-xserver-utils tesseract-ocr-eng tesseract-ocr-chi-sim fonts-noto-cjk fonts-dejavu-core xvfb xauth xdotool openbox xclip imagemagick
       - name: Inspect compiler
         run: rustc -Vv
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
