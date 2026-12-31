@@ -18,6 +18,10 @@ class LoadTest {
 }
 partial class DesktopLab {
     static void DragSamples(string state,int n) {
+        // Click the exposed strip of the test window just as a user would.
+        // Windows can decline a programmatic foreground change after F1.
+        SetCursorPos(12,155);
+        Thread.Sleep(120);MouseClick(2,4);Thread.Sleep(340);
         Console.WriteLine("LOAD {0}",state);
         for(int i=1;i<=n;i++)Measure(i,"drag");
     }
@@ -26,16 +30,23 @@ partial class DesktopLab {
         var thread=new Thread(Fixture);thread.IsBackground=true;thread.SetApartmentState(ApartmentState.STA);thread.Start();
         if(!shown.WaitOne(8000))return 92;
         name="OxPin";comparison=false;
-        var card=DocumentCard(false);
-        form.Invoke((Action)delegate{
-            var box=new PictureBox{Image=card,Bounds=new Rectangle(85,115,551,341)};
-            form.Controls.Add(box);box.BringToFront();box.Refresh();
-        });
+        PictureBox box=null;
         if(timeBeginPeriod(1)!=0)throw new Exception("Timer unavailable");
         try {
             Measure(0,"drag");
             // Keep the same assistant window and fixture alive in both phases.
-            OpenAssistant(89);
+            // Only the OCR source uses a white card. Restore the blue marker
+            // required by the unchanged visible-frame test before measuring.
+            using(var card=DocumentCard(false)){
+                form.Invoke((Action)delegate{
+                    box=new PictureBox{Image=card,Bounds=new Rectangle(85,115,551,341)};
+                    form.Controls.Add(box);box.BringToFront();box.Refresh();
+                });
+                OpenAssistant(89);
+                form.Invoke((Action)delegate{
+                    form.Controls.Remove(box);box.Dispose();form.Refresh();
+                });
+            }
             DragSamples("idle",25);
             for(int phase=1;phase<=2;phase++) {
                 StudioFocus(true);
