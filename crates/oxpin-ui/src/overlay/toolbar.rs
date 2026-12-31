@@ -12,7 +12,7 @@ use gpui_kit::{
         v_flex,
     },
 };
-pub(super) const WIDTH: f32 = 808.;
+pub(super) const WIDTH: f32 = 720.;
 pub(super) const HEIGHT: f32 = 48.;
 const MAIN: [(Tool, Glyph, &str); 10] = [
     (Tool::Select, Glyph::MousePointer2, "选择、移动和编辑  V"),
@@ -276,28 +276,54 @@ impl Render for Tools {
                     let _ = reader.update(cx, |ov, cx| ov.read_text(false, w, cx));
                 }),
         );
-        for (id, icon, tip) in [
-            ("code", Glyph::QrCode, "识别二维码或条码  Q"),
-            ("vertical", Glyph::ArrowDown, "纵向长截图  J"),
-            ("horizontal", Glyph::ArrowRight, "横向长截图  Shift+J"),
-            ("preview", Glyph::FileImage, "导出预览  O · PNG / JPG / PDF"),
-        ] {
-            let owner = self.owner.clone();
-            bar = bar.child(
-                Button::new(id)
-                    .with_size(px(26.))
-                    .ghost()
-                    .icon(Icon::new(icon))
-                    .tooltip(tip)
-                    .on_click(move |_, w, cx| {
-                        let _ = owner.update(cx, |ov, cx| match id {
-                            "code" => ov.read_code(w, cx),
-                            "preview" => ov.finish(FinishAction::Preview, w),
-                            _ => ov.long(id == "horizontal", w, cx),
-                        });
-                    }),
-            );
-        }
+        let owner = self.owner.clone();
+        bar = bar.child(
+            Popover::new("capture-output")
+                .trigger(
+                    Button::new("output-menu")
+                        .with_size(px(26.))
+                        .ghost()
+                        .icon(Icon::new(Glyph::PanelsTopLeft))
+                        .tooltip("长截图、识别条码和导出预览"),
+                )
+                .content(move |_, _, cx| {
+                    let mut menu = v_flex().w(px(214.)).gap_1().p_1();
+                    for (id, icon, label, key) in [
+                        ("vertical", Glyph::ArrowDown, "纵向长截图", "J"),
+                        ("horizontal", Glyph::ArrowRight, "横向长截图", "Shift+J"),
+                        ("code", Glyph::QrCode, "识别二维码或条码", "Q"),
+                        ("preview", Glyph::FileImage, "导出预览", "O"),
+                    ] {
+                        let owner = owner.clone();
+                        menu = menu.child(
+                            Button::new(id)
+                                .w_full()
+                                .ghost()
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .gap_2()
+                                        .child(Icon::new(icon))
+                                        .child(div().flex_1().child(label))
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(cx.theme().muted_foreground)
+                                                .child(key),
+                                        ),
+                                )
+                                .on_click(move |_, w, cx| {
+                                    let _ = owner.update(cx, |ov, cx| match id {
+                                        "code" => ov.read_code(w, cx),
+                                        "preview" => ov.finish(FinishAction::Preview, w),
+                                        _ => ov.long(id == "horizontal", w, cx),
+                                    });
+                                }),
+                        );
+                    }
+                    menu
+                }),
+        );
         for (id, icon, tip, action) in [
             ("pin", Glyph::Pin, "贴图  F3 / P", FinishAction::Pin),
             ("copy", Glyph::Copy, "复制  Ctrl+C", FinishAction::Copy),

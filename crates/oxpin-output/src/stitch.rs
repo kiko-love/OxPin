@@ -36,6 +36,13 @@ fn estimate(a: &[u8], b: &[u8], stride: usize) -> Change {
     if a == b {
         return Change::Still;
     }
+    let sampled = estimate_sampled(a, b, stride, 128);
+    if sampled == Change::Uncertain && stride / 4 > 180 {
+        return estimate_sampled(a, b, stride, stride / 4);
+    }
+    sampled
+}
+fn estimate_sampled(a: &[u8], b: &[u8], stride: usize, samples: usize) -> Change {
     let height = a.len() / stride;
     let edge = (stride / 4 / 12).clamp(2, 20);
     let signature = |row: &[u8]| {
@@ -44,7 +51,7 @@ fn estimate(a: &[u8], b: &[u8], stride: usize) -> Change {
             .as_chunks::<4>()
             .0
             .iter()
-            .step_by((middle.len() / 4 / 128).max(1))
+            .step_by((middle.len() / 4 / samples).max(1))
             .fold(0u64, |hash, p| {
                 hash.wrapping_mul(16777619) ^ u64::from(u32::from_le_bytes([p[0], p[1], p[2], 0]))
             })
@@ -163,8 +170,11 @@ impl Scroll {
         Ok(event)
     }
     fn append(&mut self, next: Arc<[u8]>, delta: i32) -> Result<(), String> {
+        if delta.unsigned_abs() as usize >= self.height {
+            return Err("接缝超出当前范围".into());
+        }
         let length = (self.doc.length as i32 + delta) as usize;
-        if delta.unsigned_abs() as usize >= self.height || length < self.height {
+        if length < self.height {
             return Err("接缝超出当前范围".into());
         }
         let stride = self.doc.cross * 4;
@@ -202,6 +212,53 @@ impl Scroll {
         } else {
             self.undo.as_ref().map(|u| u.2)
         }
+    }
+    /// A 1:1 crop around the proposed join. Dragging never rewrites the strips.
+    pub fn seam_preview(&self, delta: i32) -> Option<CaptureFrame> {
+        let (previous, next) = if let Some(pending) = &self.pending {
+            (&self.last, pending)
+        } else {
+            (&self.undo.as_ref()?.1, &self.last)
+        };
+        if delta.unsigned_abs() as usize >= self.height {
+            return None;
+        }
+        let n = self.height as i32;
+        let take = (n + delta) / 2;
+        let axis = if self.doc.horizontal { 256 } else { 104 };
+        let across = self
+            .doc
+            .cross
+            .min(if self.doc.horizontal { 104 } else { 256 });
+        let along = axis.min((n - delta.abs()) as usize);
+        if along < 2 {
+            return None;
+        }
+        let offset = (self.doc.cross - across) / 2;
+        let mut pixels = Vec::with_capacity(across * along * 4);
+        for i in 0..along {
+            let (src, y) = if i < along / 2 {
+                (previous, n - take + delta)
+            } else {
+                (next, n - take)
+            };
+            let start = ((y as usize + i - along / 2) * self.doc.cross + offset) * 4;
+            pixels.extend_from_slice(src.get(start..start + across * 4)?);
+        }
+        let mut frame = CaptureFrame {
+            width: across as u32,
+            height: along as u32,
+            rgba: pixels,
+        };
+        if self.doc.horizontal {
+            let (width, height) = (frame.height, frame.width);
+            frame = CaptureFrame {
+                width,
+                height,
+                rgba: orient(frame, true).to_vec(),
+            };
+        }
+        Some(frame)
     }
     pub fn adjust(&mut self, delta: i32) -> Result<(), String> {
         if let Some(next) = self.pending.clone() {
@@ -273,6 +330,9 @@ mod tests {
                     frame(i, 0, 140 + pos, h).rgba
                 );
             }
+            let seam = s.seam_preview(d as i32).unwrap();
+            assert_eq!(seam.rgba.len(), (seam.width * seam.height * 4) as usize);
+            assert!(s.adjust(i32::MAX).is_err());
             s.adjust(d as i32 - 1).unwrap();
             s.adjust(d as i32).unwrap();
             assert_eq!(
@@ -287,6 +347,19 @@ mod tests {
         }
     }
     #[test]
+    fn transient_empty_frame_retries_at_the_last_verified_position() {
+        let mut s = Scroll::new(frame(0, 0, 140, false), false).unwrap();
+        assert_eq!(s.push(frame(0, 62, 140, false)).unwrap(), Change::Moved(62));
+        let mut partial = frame(0, 124, 140, false);
+        partial.rgba.fill(255);
+        assert_eq!(s.push(partial).unwrap(), Change::Uncertain);
+        assert_eq!(
+            s.push(frame(0, 124, 140, false)).unwrap(),
+            Change::Moved(62)
+        );
+        assert_eq!(s.doc.flatten().unwrap().rgba, frame(0, 0, 264, false).rgba);
+    }
+    #[test]
     fn ambiguity_does_not_mutate_verified_pixels() {
         let first = frame(1, 0, 150, false);
         let mut s = Scroll::new(first.clone(), false).unwrap();
@@ -296,6 +369,7 @@ mod tests {
             Change::Uncertain
         );
         assert!(s.adjust(800).is_err());
+        assert!(s.adjust(i32::MAX).is_err());
         assert_eq!(s.doc.flatten().unwrap().rgba, first.rgba);
         s.adjust(40).unwrap();
         assert_eq!(s.doc.size(), (96, 190));

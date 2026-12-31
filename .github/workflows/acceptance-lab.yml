@@ -1,8 +1,6 @@
 name: Extended desktop acceptance
 on:
-  push:
-    branches: [bench/desktop-v030]
-    paths: ['scripts/acceptance/**', '.github/workflows/acceptance-lab.yml']
+  workflow_call:
 permissions:
   contents: read
   actions: read
@@ -33,7 +31,7 @@ jobs:
             gh run download $Run -n release -D "build/$Version"
             if ($LASTEXITCODE -or (Get-Content "build/$Version/commit.txt") -ne $Hash) { throw 'Build verification failed' }
           }
-          Get-TestBuild new 52919191525 bd9937404e687a378f5010efa87a34f3fe400b6d
+          Get-TestBuild new $env:GITHUB_RUN_ID $env:GITHUB_SHA
           if ('${{ matrix.suite }}' -eq 'Timing') {Get-TestBuild base 52918067799 fbe08581a779d0ebd722f2bdd23f3091d81e8765}
       - name: Run guest-only tests
         env:

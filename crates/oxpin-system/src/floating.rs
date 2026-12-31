@@ -106,6 +106,15 @@ impl ScrollTarget {
         let Some(hit) = Self::at(self.at) else {
             return false;
         };
+        // Stop an automatic sequence if a different application takes focus.
+        let mut foreground_pid = 0;
+        // SAFETY: read-only query. The PID buffer lives through this call.
+        unsafe {
+            GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut foreground_pid));
+        }
+        if foreground_pid != self.pid && foreground_pid != std::process::id() {
+            return false;
+        }
         if hit.pid != self.pid || hit.root != self.root || hit.child != self.child {
             return false;
         }

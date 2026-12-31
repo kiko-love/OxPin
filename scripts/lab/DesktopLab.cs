@@ -228,7 +228,9 @@ partial class DesktopLab {
         if(timeBeginPeriod(1)!=0)throw new Exception("Timer unavailable");
         try {
             foreach(string app in tools){name=app;Measure(0,"drag");}
-            foreach(string mode in new[]{"drag","snap","stationary","cancel"}){
+            string plan=Environment.GetEnvironmentVariable("LAB_MODES");
+            string[] modes=plan=="drag"?new[]{"drag"}:plan=="actions"?new[]{"snap","stationary","cancel"}:new[]{"drag","snap","stationary","cancel"};
+            foreach(string mode in modes){
                 int rounds=mode=="drag"?n:(mode=="snap"?Math.Max(3,n/2):Math.Max(2,n/4));
                 for(int i=1;i<=rounds;i++)
                     for(int j=0;j<tools.Length;j++){

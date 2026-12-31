@@ -184,12 +184,9 @@ impl Picker {
     }
 
     pub fn update(&mut self, at: [i32; 2], regions: Vec<SnapRect>) -> bool {
-        // 较晚返回的控件只有仍包含最新光标位置时才可用于预览。
-        if self.requested != Some(at)
-            && !self
-                .requested
-                .is_some_and(|point| regions.first().is_some_and(|r| r.contains(point)))
-        {
+        // A stale ancestor can cover the new pointer and still replace a better
+        // current hit. Only publish results for the exact requested position.
+        if self.requested != Some(at) {
             return false;
         }
         if self.regions == regions {
@@ -394,6 +391,8 @@ mod tests {
             }]
         ));
         assert!(picker.update([12, 20], vec![button, window]));
+        assert_eq!(picker.current(), Some(button));
+        assert!(!picker.update([11, 20], vec![window]));
         assert_eq!(picker.current(), Some(button));
         assert!(picker.step(3.));
         assert!(!picker.step(3.));

@@ -36,6 +36,16 @@ Get-Content .\OxPin-*-windows-x64.zip.sha256
 
 </details>
 
+## Test branch
+
+Build this branch from source to try the features below. The downloadable ZIP is still v0.2.0.
+
+- Select a viewport before annotating. Press `J` for vertical scrolling or `Shift+J` for horizontal scrolling. Scroll slowly, or start automatic scrolling. Reverse to backtrack. If matching pauses, roll back a little and resume, or drag the seam control and fine-tune by one pixel.
+- Press `O` on a selection or finish a scroll to preview PNG, JPEG or image-only PDF. Click the PDF preview to add or remove page breaks. Press Enter to save. The pixel cache is limited to 224 MiB. Above 96 MiB, save directly to PNG or PDF.
+- Press `Q` to read one QR code or barcode offline. Use `Ctrl+Enter` to copy the result. Links stay closed.
+- Shift-drag on a pin for a cropped copy, Ctrl-click to select several pins, `A` to arrange, `U` to restore and `H` to isolate one pin.
+- In capture settings, enter `Code.exe=F1,F3; game.exe` to release F1 and F3 in the first application and all registered shortcuts in the second. Optional OCR preloading trades memory for a shorter first wait.
+
 ## Quick start
 
 | Task | Default shortcut |
@@ -66,7 +76,7 @@ Use `T` for text, `Ctrl+Enter` to confirm, `N` to number steps and `V` to select
 
 Press `P` or `F3` to pin a selection. Outside capture, `F3` pins an image, text or a hex color from the clipboard. Drag to move, scroll to zoom, Ctrl-scroll for opacity or double-click for a thumbnail. Use `L` to lock, `T` for click-through, and the tray to restore mouse input. Assign groups with `1`–`9` and arrange from the tray. Press `Ctrl+Shift+F3` to toggle all pins.
 
-Press Space to annotate a flattened pin and `P` to create a new one. Use `E` to copy recognized text, `Ctrl+C` to copy the image, `Ctrl+S` to save or `Esc` to close.
+Press Space to edit a pin and `P` to create a new one. Use `E` to copy recognized text, `Ctrl+C` to copy the image, `Ctrl+S` to save or `Esc` to close.
 
 ### Copy event details from a ticket
 

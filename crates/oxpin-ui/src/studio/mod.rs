@@ -30,6 +30,8 @@ pub(super) async fn open(doc: Document, config: Config, cx: &mut AsyncApp) -> Re
         title.title = Some("OxPin · 导出预览".into());
         let opt = WindowOptions {
             titlebar: Some(title),
+            show: false,
+            focus: false,
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
                 size(px(844.), px(584.)),
@@ -63,7 +65,23 @@ pub(super) async fn open(doc: Document, config: Config, cx: &mut AsyncApp) -> Re
             })
         })
     });
-    request.await.map(|_| ()).map_err(|e| e.to_string())
+    let (handle, view) = request.await.map_err(|e| e.to_string())?;
+    handle
+        .update(cx, |_, w, cx| {
+            if let Some(id) = crate::native_id(w) {
+                oxpin_system::floating::show(id, true);
+                if std::env::var_os("OXPIN_METRICS").is_some() {
+                    eprintln!(
+                        "[oxpin] export-view={:?}",
+                        oxpin_system::floating::bounds(id)
+                    );
+                }
+            }
+            w.activate_window();
+            w.focus(&view.read(cx).focus.clone(), cx);
+            w.refresh();
+        })
+        .map_err(|e| e.to_string())
 }
 
 struct Studio {
@@ -100,10 +118,13 @@ fn simulate(
     if matches!(format, Format::Jpeg(_)) {
         let mut bytes = Vec::new();
         encode(doc, format, breaks, &mut bytes)?;
-        let img = image::load_from_memory(&bytes)
-            .map_err(|e| e.to_string())?
-            .thumbnail(2048, 2048)
-            .into_rgba8();
+        let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
+        let img = if img.width().max(img.height()) > 2048 {
+            img.thumbnail(2048, 2048)
+        } else {
+            img
+        }
+        .into_rgba8();
         let (width, height) = img.dimensions();
         Ok((
             bytes.len(),

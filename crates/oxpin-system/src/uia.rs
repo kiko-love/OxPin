@@ -574,6 +574,7 @@ fn hit_window(
         initial.push(hit);
         let initial = ordered(initial);
         if initial.first() == Some(&hit) {
+            regions.push(hit);
             publish(initial);
         }
     }

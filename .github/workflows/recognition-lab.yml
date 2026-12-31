@@ -45,4 +45,10 @@ jobs:
               throw "Missing results or excessive character errors for $($limit.Prefix)"
             }
           }
+          if (!($log -match 'mixed-group=0 n=96 strict=(9[0-6]) ')) {throw 'Strict spacing regression'}
+          ./scripts/New-MixedSamples.ps1 -Additional -Output target/ocr-extra
+          $env:OXPIN_EXTRA='1'
+          $env:OXPIN_OCR_MIXED=(Resolve-Path target/ocr-extra).Path
+          cargo test --locked --release -p oxpin-ocr --lib quality::mixed_text -- --ignored --test-threads=1 --nocapture
+          if ($LASTEXITCODE) { throw 'Additional labels failed' }
           cargo test --locked -p oxpin-ocr --lib

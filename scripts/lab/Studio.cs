@@ -16,6 +16,8 @@ partial class DesktopLab {
     }
     static void StudioFocus(bool export){
         IntPtr choice=IntPtr.Zero;
+        var wait=Stopwatch.StartNew();
+        do{
         EnumWindows(delegate(IntPtr hwnd,IntPtr unused){
             Rect r;
             if(IsWindowVisible(hwnd)&&IsApp(hwnd)&&GetWindowRect(hwnd,out r)&&r.B-r.T>250&&r.R-r.L>280&&((r.R-r.L>600)==export)){
@@ -23,7 +25,16 @@ partial class DesktopLab {
             }
             return true;
         },IntPtr.Zero);
-        if(choice==IntPtr.Zero)throw new Exception("Missing studio window "+export);
+        if(choice==IntPtr.Zero)Thread.Sleep(80);
+        }while(choice==IntPtr.Zero&&wait.ElapsedMilliseconds<4500);
+        if(choice==IntPtr.Zero){
+            EnumWindows(delegate(IntPtr hwnd,IntPtr unused){
+                Rect r;
+                if(IsApp(hwnd)&&GetWindowRect(hwnd,out r))Console.WriteLine("WINDOW visible={0} size={1}x{2}",IsWindowVisible(hwnd),r.R-r.L,r.B-r.T);
+                return true;
+            },IntPtr.Zero);
+            throw new Exception("Missing studio window "+export);
+        }
         SetForegroundWindow(choice);
         Thread.Sleep(250);
         if(GetForegroundWindow()!=choice){
@@ -92,6 +103,62 @@ partial class DesktopLab {
         }
         throw new Exception("No image on clipboard");
     }
+    // Pixel fixture encodes https://example.invalid/00123. Its payload must
+    // only be copied after explicit confirmation inside the result panel.
+    static void VerifyCode(FixtureScroll card){
+        string[] matrix={
+            "000000000000000000000000000000000",
+            "000000000000000000000000000000000",
+            "000000000000000000000000000000000",
+            "000000000000000000000000000000000",
+            "000011111110001110100011111110000",
+            "000010000010011001101010000010000",
+            "000010111010000110010010111010000",
+            "000010111010100001011010111010000",
+            "000010111010110110101010111010000",
+            "000010000010000011100010000010000",
+            "000011111110101010101011111110000",
+            "000000000000001110011000000000000",
+            "000011000111010001100000110000000",
+            "000001010001010110111101111100000",
+            "000001101010001000011001010110000",
+            "000010111100010010101011010010000",
+            "000001111110010100011011000010000",
+            "000010110000110111011001000100000",
+            "000010010110011010110011110110000",
+            "000010010101110010100111011010000",
+            "000010111010110001101111101000000",
+            "000000000000100111001000100000000",
+            "000011111110111111101010100010000",
+            "000010000010100010111000100110000",
+            "000010111010001001111111101100000",
+            "000010111010011110101110000110000",
+            "000010111010001000110000011010000",
+            "000010000010101100011101100010000",
+            "000011111110101010101010010010000",
+            "000000000000000000000000000000000",
+            "000000000000000000000000000000000",
+            "000000000000000000000000000000000",
+            "000000000000000000000000000000000"
+        };
+        form.Invoke((Action)delegate{
+            var img=new Bitmap(551,341);
+            using(var g=Graphics.FromImage(img)){
+                g.Clear(Color.White);
+                for(int y=0;y<matrix.Length;y++)for(int x=0;x<matrix[y].Length;x++){
+                    if(matrix[y][x]=='1')g.FillRectangle(Brushes.Black,142+8*x,35+8*y,8,8);
+                }
+            }
+            var old=card.Image;card.Image=img;card.Refresh();old.Dispose();
+        });
+        Clipboard.SetText("unmodified");
+        SelectArea();Tap(81);Thread.Sleep(800);Snapshot("qr");
+        if(Clipboard.GetText()!="unmodified")throw new Exception("Unrequested copy");
+        Key(17,false);Tap(13);Key(17,true);
+        Thread.Sleep(270);
+        if(Clipboard.GetText()!="https://example.invalid/00123")throw new Exception("QR mismatch");
+        Console.WriteLine("QR explicit copy verified");
+    }
     static int Studio(){
         name="OxPin";comparison=false;
         var dir=Environment.GetEnvironmentVariable("LAB_EXPORT");
@@ -120,6 +187,8 @@ partial class DesktopLab {
             try{VerifyLong(card,run==1,run==2);}
             catch(Exception e){failed++;Console.WriteLine(e);Snapshot("failure-"+run);Tap(27);Thread.Sleep(650);}
         }
+        try{VerifyCode(card);}
+        catch(Exception e){failed++;Console.WriteLine(e);Snapshot("qr-error");}
         return failed;
     }
 }

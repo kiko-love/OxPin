@@ -50,7 +50,7 @@ impl OverlayWindow {
         let masks = self
             .strokes
             .iter()
-            .filter(|a| a.item.tool == Tool::Redact)
+            .filter(|a| code || a.item.tool == Tool::Redact)
             .map(|a| a.item.clone())
             .collect::<Vec<_>>();
         let epoch = oxpin_system::hotkey::clipboard_epoch();
@@ -60,10 +60,11 @@ impl OverlayWindow {
                 .and_then(|raw| CaptureFrame::crop_bgra(raw, size, x, y, width, height))
                 .ok_or_else(|| "读取截图选区失败".to_owned())?;
             drop(image);
-            oxpin_annotate::redact(&mut crop.rgba, width, height, &masks);
             if code {
+                oxpin_annotate::compose(&mut crop.rgba, width, height, &masks);
                 oxpin_output::decode(&crop)
             } else {
+                oxpin_annotate::redact(&mut crop.rgba, width, height, &masks);
                 oxpin_ocr::recognize(&crop.rgba, width, height)
             }
         });

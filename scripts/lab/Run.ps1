@@ -115,9 +115,12 @@ if ($App -eq 'Studio') {
     $result=$LASTEXITCODE
     Get-Content "$dir/OxPin.err" -Tail 55
     if($result){throw "Output checks failed ($result)"}
+    & "$env:WinDir\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -File "$PSScriptRoot\VerifyPdf.ps1"
+    if($LASTEXITCODE){throw 'Independent PDF validation failed'}
     exit 0
 }
 if ($App -eq 'Quick') {
+    Write-Host "IDLE-RSS $((Get-Process -Id $running[0].Id).WorkingSet64)"
     & $hostPath Quick 24
     $failed=$LASTEXITCODE
     Get-Content "$dir/OxPin.err" -Tail 20
@@ -177,6 +180,15 @@ if ($LASTEXITCODE) { throw "Test harness failed with $LASTEXITCODE" }
 $samples = @($results | Where-Object {$_ -like 'SAMPLE *'} | ForEach-Object {$_.Substring(7)} |
     ConvertFrom-Csv -Header app,index,mode,open,hover,copy,total,width,height,different)
 foreach ($tool in $tools) {
+    if($env:LAB_MODES -eq 'actions'){
+        $rows=@($samples | Where-Object { $_.app -eq $tool -and [int]$_.index -gt 0 })
+        if ($rows.Count -ne $Rounds) {throw "Incomplete interaction samples $tool"}
+        foreach($mode in 'snap','stationary','cancel'){
+            $matched=@($rows | Where-Object { $_.mode -eq $mode -and [double]$_.total -ge 0 -and ($mode -eq 'cancel' -or [int]$_.different -eq 0) })
+            "$tool exact $mode $($matched.Count)"
+        }
+        continue
+    }
     $good = @($samples | Where-Object { $_.app -eq $tool -and $_.mode -eq 'drag' -and [int]$_.index -gt 0 -and [int]$_.different -eq 0 })
     "$tool pixel-exact drags $($good.Count) / $Rounds"
     if ($tool -eq 'OxPin' -and ($good.Count -ne $Rounds -or ($good | Where-Object { [int]$_.width -ne 551 -or [int]$_.height -ne 341 }))) {throw 'OxPin drag size or color regression'}

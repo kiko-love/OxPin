@@ -13,6 +13,7 @@ struct Controller {
     events: Sender<UiEvent>,
     session: Option<Scroll>,
     image: Arc<RenderImage>,
+    detail: Option<Arc<RenderImage>>,
     dimensions: (u32, u32),
     paused: bool,
     automatic: bool,
@@ -123,6 +124,7 @@ pub(crate) async fn open(
                     events,
                     session: Some(session),
                     image,
+                    detail: None,
                     dimensions,
                     paused: target.is_none(),
                     automatic: false,
@@ -185,20 +187,33 @@ impl Controller {
                             Command::Read => {}
                             Command::Export => unreachable!(),
                         }
-                        let mut capture =
-                            oxpin_capture::capture_region(area).map_err(|e| e.to_string())?;
-                        if !target.same_window() {
-                            return Err("目标窗口已变化，未追加".into());
-                        }
-                        for p in capture.pixels.as_chunks_mut::<4>().0 {
-                            p.swap(0, 2)
-                        }
-                        let frame = CaptureFrame {
-                            width: capture.width,
-                            height: capture.height,
-                            rgba: capture.pixels,
+                        let read = || -> Result<CaptureFrame, String> {
+                            if !target.same_window() {
+                                return Err("目标窗口已变化，未追加".into());
+                            }
+                            let mut capture =
+                                oxpin_capture::capture_region(area).map_err(|e| e.to_string())?;
+                            if !target.same_window() {
+                                return Err("目标窗口已变化，未追加".into());
+                            }
+                            for p in capture.pixels.as_chunks_mut::<4>().0 {
+                                p.swap(0, 2)
+                            }
+                            Ok(CaptureFrame {
+                                width: capture.width,
+                                height: capture.height,
+                                rgba: capture.pixels,
+                            })
                         };
-                        match session.push(frame)? {
+                        let mut change = session.push(read()?)?;
+                        // Controls can erase and repaint their background in two
+                        // different presents. Retry once against the last trusted
+                        // viewport. Do not advance on a partially painted frame.
+                        if change == Change::Uncertain {
+                            std::thread::sleep(Duration::from_millis(48));
+                            change = session.push(read()?)?;
+                        }
+                        match change {
                             Change::Still => Ok((false, String::new())),
                             Change::Moved(d) => Ok((
                                 true,
@@ -218,7 +233,9 @@ impl Controller {
                 .await;
             let _ = view.update(cx, |v, cx| {
                 v.dimensions = session.document().size();
-                v.offset = session.offset();
+                if v.drag.is_none() {
+                    v.offset = session.offset();
+                }
                 v.session = Some(session);
                 if let Some(img) = img {
                     v.image = img
@@ -265,6 +282,7 @@ impl Controller {
         match key {
             "escape" => w.remove_window(),
             "space" | "pause" => {
+                self.detail = None;
                 self.paused = !self.paused;
                 self.automatic = false;
                 self.note = if self.paused {
@@ -275,6 +293,7 @@ impl Controller {
                 .into();
             }
             "a" => {
+                self.detail = None;
                 self.automatic = !self.automatic;
                 self.paused = false;
                 self.idle = 0;
@@ -332,7 +351,7 @@ impl Render for Controller {
                 cx.listener(|v, e: &MouseDownEvent, _, cx| {
                     if let Some(d) = v.offset {
                         v.drag = Some((e.position.x.into(), d));
-                        v.stop("左右拖动调整，松开应用", cx)
+                        v.stop("拖动查看接缝 · Shift 加速 · 松开应用", cx)
                     }
                 }),
             )
@@ -340,7 +359,14 @@ impl Render for Controller {
                 if let Some((x, d)) = v.drag
                     && e.dragging()
                 {
-                    v.offset = Some(d + (f32::from(e.position.x) - x).round() as i32);
+                    let scale = if e.modifiers.shift { 4. } else { 1. };
+                    let delta = d + ((f32::from(e.position.x) - x) * scale).round() as i32;
+                    v.offset = Some(delta);
+                    v.detail = v
+                        .session
+                        .as_ref()
+                        .and_then(|s| s.seam_preview(delta))
+                        .map(image_from_rgba);
                     cx.notify()
                 }
             }))
@@ -350,6 +376,7 @@ impl Render for Controller {
                     if v.drag.take().is_some()
                         && let Some(delta) = v.offset
                     {
+                        v.detail = None;
                         v.dispatch(Command::Adjust(delta), cx)
                     }
                 }),
@@ -393,14 +420,19 @@ impl Render for Controller {
             )
             .child(
                 div()
-                    .flex_1()
-                    .min_h_0()
+                    .h(px(166.))
+                    .w_full()
+                    .flex_none()
+                    .overflow_hidden()
                     .bg(theme.muted)
                     .rounded_lg()
-                    .p_2()
+                    .flex()
+                    .justify_center()
+                    .items_center()
                     .child(
-                        img(self.image.clone())
-                            .size_full()
+                        img(self.detail.as_ref().unwrap_or(&self.image).clone())
+                            .w(px(294.))
+                            .h(px(154.))
                             .object_fit(ObjectFit::Contain),
                     ),
             )

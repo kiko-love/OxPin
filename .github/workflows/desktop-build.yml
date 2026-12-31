@@ -2,7 +2,7 @@ name: Desktop lab build
 on:
   push:
     branches: [bench/desktop-v030]
-    paths: ['scripts/lab/**', 'crates/**', 'Cargo.*', '.github/workflows/desktop-build.yml']
+    paths: ['scripts/acceptance/**', '.github/workflows/acceptance-lab.yml', 'scripts/lab/**', 'crates/**', 'Cargo.*', '.github/workflows/desktop-build.yml']
 permissions:
   contents: read
   actions: read
@@ -42,6 +42,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+  probes:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Build native probes
         run: |
           $artifacts = cargo test --release --locked -p oxpin-capture -p oxpin-system -p oxpin-ui --features offscreen --lib --no-run --message-format json
@@ -54,12 +61,13 @@ jobs:
             }
           }
           if (@(Get-ChildItem probes -Filter *.exe).Count -ne 3) { throw 'Missing native probes' }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: probes
-          path: probes/
-          retention-days: 2
-          if-no-files-found: error
+      - name: Measure native calls on the disposable guest
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: ./scripts/lab/Run.ps1 -App Probes
+  acceptance:
+    needs: build
+    uses: ./.github/workflows/acceptance-lab.yml
   measure:
     needs: build
     runs-on: windows-2025
@@ -67,13 +75,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [Studio, Compare, Probes, Scenes, Quick, Quick2, Quick3, Warm, Warm2, Warm3, Outline, Outline2, Outline3]
+        app: [Studio, Compare, Interactions, Scenes, Quick, Quick2, Quick3, Warm, Warm2, Warm3, Outline, Outline2, Outline3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Verify official portable packages
-        if: matrix.app == 'Compare' || matrix.app == 'Scenes'
+        if: matrix.app == 'Compare' || matrix.app == 'Interactions' || matrix.app == 'Scenes'
         run: |
           $packages = @(
             @{ Name='Snipaste'; Url='https://download.snipaste.com/archives/Snipaste-2.11.3-x64.zip'; Sha='CBF572E18A79C93F9A573BBCCAB2ED8566141759A0C656C768932F0FEDF94189' }
@@ -93,10 +101,7 @@ jobs:
           $runId = $env:GITHUB_RUN_ID
           $head = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$runId" --jq .head_sha
           if ($LASTEXITCODE -or $head -ne $env:GITHUB_SHA) { throw 'Unexpected build revision' }
-          $isProbe = '${{ matrix.app }}' -eq 'Probes'
-          $artifact = if ($isProbe) { 'probes' } else { 'release' }
-          $out = if ($isProbe) { 'probes' } else { 'lab/OxPin' }
-          gh run download $runId -n $artifact -D $out
+          gh run download $runId -n release -D lab/OxPin
           if ($LASTEXITCODE) { throw 'Download failed' }
           if ('${{ matrix.app }}' -eq 'Quick') {
             gh run download $runId -n portable-test -D package
@@ -128,6 +133,8 @@ jobs:
           LAB_RUNNER: ${{ runner.environment }}
         run: |
           $scenario = '${{ matrix.app }}' -replace '[0-9]+$', ''
+          if ($scenario -eq 'Compare') { $env:LAB_MODES='drag' }
+          if ($scenario -eq 'Interactions') { $env:LAB_MODES='actions'; $scenario='Compare' }
           if ($scenario -eq 'Warm') { $env:LAB_IDLE='1'; $scenario='Quick' }
           ./scripts/lab/Run.ps1 -App $scenario -Rounds 100
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
