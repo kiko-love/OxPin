@@ -1,4 +1,6 @@
 //! Kit 窗口与宿主的事件桥。主线程只消费事件，捕获、UIA 和图片导出均不在此阻塞。
+mod insight;
+pub use insight::Page;
 mod overlay;
 mod pin;
 mod settings;
@@ -61,6 +63,7 @@ pub enum UiEvent {
         Vec<oxpin_annotate::Annotation>,
     ),
     Long(oxpin_capture::CaptureFrame, oxpin_capture::Screen, bool),
+    Inspect(oxpin_capture::CaptureFrame, Page),
     Preview(oxpin_capture::CaptureFrame),
     Export(oxpin_output::Document),
     PinClipboard,
@@ -240,6 +243,18 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                             {
                                 let _ = channels.events.try_send(UiEvent::Error(e));
                             }
+                        }
+                        UiEvent::Inspect(frame, page) => {
+                            let cfg = config.read().unwrap_or_else(|p| p.into_inner()).clone();
+                            let tx = channels.events.clone();
+                            cx.spawn(async move |cx| {
+                                if let Err(e) =
+                                    insight::open(frame, page, cfg, tx.clone(), cx).await
+                                {
+                                    let _ = tx.try_send(UiEvent::Error(e));
+                                }
+                            })
+                            .detach();
                         }
                         UiEvent::Preview(frame) => {
                             let event = match cx

@@ -1,5 +1,7 @@
 //! Offline processing of cropped pixels. No desktop or network access.
 mod codec;
+pub mod privacy;
+pub mod sheet;
 mod stitch;
 pub use codec::{Format, decode, encode};
 use oxpin_capture::CaptureFrame;

@@ -284,7 +284,7 @@ impl Render for Tools {
                         .with_size(px(26.))
                         .ghost()
                         .icon(Icon::new(Glyph::PanelsTopLeft))
-                        .tooltip("长截图、识别条码和导出预览"),
+                        .tooltip("长截图、识字、表格、隐私遮盖与导出"),
                 )
                 .content(move |_, _, cx| {
                     let mut menu = v_flex().w(px(214.)).gap_1().p_1();
@@ -292,6 +292,9 @@ impl Render for Tools {
                         ("vertical", Glyph::ArrowDown, "纵向长截图", "J"),
                         ("horizontal", Glyph::ArrowRight, "横向长截图", "Shift+J"),
                         ("code", Glyph::QrCode, "识别二维码或条码", "Q"),
+                        ("words", Glyph::ScanText, "定位文字", "L"),
+                        ("table", Glyph::PanelsTopLeft, "识别表格", "G"),
+                        ("mask", Glyph::ScanLine, "隐私遮盖", "D"),
                         ("preview", Glyph::FileImage, "导出预览", "O"),
                     ] {
                         let owner = owner.clone();
@@ -315,6 +318,14 @@ impl Render for Tools {
                                 .on_click(move |_, w, cx| {
                                     let _ = owner.update(cx, |ov, cx| match id {
                                         "code" => ov.read_code(w, cx),
+                                        "words" => {
+                                            ov.finish(FinishAction::Inspect(crate::Page::Text), w)
+                                        }
+                                        "table" => {
+                                            ov.finish(FinishAction::Inspect(crate::Page::Table), w)
+                                        }
+                                        "mask" => ov
+                                            .finish(FinishAction::Inspect(crate::Page::Privacy), w),
                                         "preview" => ov.finish(FinishAction::Preview, w),
                                         _ => ov.long(id == "horizontal", w, cx),
                                     });

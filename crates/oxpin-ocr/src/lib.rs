@@ -1,4 +1,5 @@
 //! 离线文字识别。只接受用户选区，不读取桌面，不上传图片。
+pub mod layout;
 mod mobile;
 use image::{GrayImage, imageops};
 use windows::{

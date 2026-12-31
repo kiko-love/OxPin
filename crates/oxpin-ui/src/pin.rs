@@ -448,6 +448,20 @@ impl Pin {
                 self.small = false;
                 self.resize([0.5; 2]);
             }
+            "g" | "d" => (self.finish)(FinishSelection::whole(
+                self.frame.clone(),
+                self.size,
+                FinishAction::Inspect(if key == "g" {
+                    crate::Page::Table
+                } else {
+                    crate::Page::Privacy
+                }),
+            )),
+            "f" => (self.finish)(FinishSelection::whole(
+                self.frame.clone(),
+                self.size,
+                FinishAction::Inspect(crate::Page::Text),
+            )),
             "c" | "s" => (self.finish)(FinishSelection::whole(
                 self.frame.clone(),
                 self.size,

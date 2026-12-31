@@ -24,6 +24,7 @@ pub enum FinishAction {
     Copy,
     Pin,
     Preview,
+    Inspect(crate::Page),
     Long(oxpin_capture::Screen, bool),
 }
 
@@ -339,6 +340,9 @@ impl OverlayWindow {
             ("escape", _) if self.edit.picking => self.context_back(w, cx),
             ("escape", _) => self.retire(w),
             ("enter", _) | ("s", true) => self.finish(FinishAction::Save, w),
+            ("g", false) => self.finish(FinishAction::Inspect(crate::Page::Table), w),
+            ("l", false) => self.finish(FinishAction::Inspect(crate::Page::Text), w),
+            ("d", false) => self.finish(FinishAction::Inspect(crate::Page::Privacy), w),
             ("q", false) => self.read_code(w, cx),
             ("j", false) => self.long(key.modifiers.shift, w, cx),
             ("o", false) => self.finish(FinishAction::Preview, w),
@@ -583,16 +587,16 @@ impl Render for OverlayWindow {
         let scale = window.scale_factor();
         let viewport = window.viewport_size();
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
-        if let Some(timing) = self.first.take() {
-            if self.metrics.is_some() {
-                let first = timing.start.elapsed().as_micros();
-                window.on_next_frame(move |_, _| {
+        if let Some(timing) = self.first.take()
+            && self.metrics.is_some()
+        {
+            let first = timing.start.elapsed().as_micros();
+            window.on_next_frame(move |_, _| {
                     eprintln!(
                         "[oxpin] capture={}us first-render={first}us next-frame={}us viewport={width}x{height} scale={scale}",
                         timing.capture.as_micros(), timing.start.elapsed().as_micros()
                     );
                 });
-            }
         }
         if (self.origin.is_some() || self.active.is_some())
             && let Some(times) = &mut self.metrics

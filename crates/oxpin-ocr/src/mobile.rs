@@ -372,6 +372,26 @@ pub(super) fn preload() {
     }
 }
 
+pub(super) fn located(gray: &GrayImage) -> Option<Vec<super::layout::Block>> {
+    use super::layout::{Area, Block};
+    let mut result = vec![];
+    for b in bands(gray)? {
+        let area = Area {
+            x: b.left,
+            y: b.top,
+            w: b.right - b.left,
+            h: b.bottom - b.top,
+        };
+        if area.h == 0 || area.w > 2048 {
+            continue;
+        }
+        let src = imageops::crop_imm(gray, area.x, area.y, area.w, area.h).to_image();
+        if let Some(text) = reader()?.line(&src) {
+            result.push(Block { area, text });
+        }
+    }
+    Some(result)
+}
 pub(super) fn recognize(gray: &GrayImage) -> Option<String> {
     if gray.width() > 2048 || gray.height() > 420 || gray.width() < 8 || gray.height() < 6 {
         return None;

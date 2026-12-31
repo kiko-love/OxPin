@@ -1,0 +1,21 @@
+name: Forms and spreadsheet accuracy
+on:
+  push:
+    branches: [bench/desktop-v050]
+    paths: ['.github/workflows/forms-lab.yml','crates/oxpin-ocr/**','crates/oxpin-output/**','scripts/New-FormSamples.ps1']
+permissions:
+  contents: read
+jobs:
+  forms:
+    runs-on: windows-2025
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Render and recognize 200 independent forms
+        run: |
+          ./scripts/New-FormSamples.ps1
+          ./scripts/Get-OcrModel.ps1 -Output target/release/deps/models/ppocrv5
+          $env:OXPIN_FORMS=(Resolve-Path target/form-corpus).Path
+          cargo test --locked --release -p oxpin-output --test forms -- --ignored --nocapture
