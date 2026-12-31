@@ -29,8 +29,8 @@ try {
         }
         foreach ($doc in 'LICENSE','README.md','README.en.md','PRIVACY.md','THIRD-PARTY-NOTICES.txt',
             'CHANGELOG.md','CONTRIBUTING.md','CODE_OF_CONDUCT.md','SECURITY.md','rust-toolchain.toml',
-            'docs/ARCHITECTURE.md','docs/TESTING.md','docs/images/hero.webp','docs/images/markup.webp',
-            'docs/images/snap.webp','docs/images/ocr.webp','docs/images/themes.webp') {
+            'docs/ARCHITECTURE.md','docs/TESTING.md','docs/images/hero.png','docs/images/ocr.png',
+            'docs/images/export.png','docs/images/table.png','docs/images/translate.png','docs/images/actions.png') {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $PWD $doc), "$name/$doc")
         }
         # Include the corresponding sources, even for a local build before the first commit.

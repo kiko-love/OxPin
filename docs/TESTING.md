@@ -85,6 +85,12 @@ Remove-Item Env:OXPIN_PROBE_PID
 
 `point-first` 记录提前拿到具体候选所需的时间，`point-reference` 核对它是否匹配独立参考查询。`first-request` 包含首次收集完整边界的开销。`median` 和 `p95` 是已确定窗口后的按点查询时间。以另一次 UIA 查询的控件中心作参考，`leaf` 表示默认首选命中数，`exact` 表示候选中能找到对应边界的次数。两次查询依赖同一辅助功能提供者，无法反映未暴露的控件或用户实际意图。
 
+## v0.5.0 的验证范围
+
+[Windows 桌面验证](https://github.com/kiko-love/OxPin/actions/runs/52954374923)与[回归测试](https://github.com/kiko-love/OxPin/actions/runs/52954374902)使用[集成前的应用源码](https://github.com/kiko-love/OxPin/tree/1a6c26b5199effeece0f1eb26e5bdd693558b1df)。交互脚本保留在验证分支，使用 GitHub 托管的临时 Windows 桌面和虚构数据。验证覆盖浅色和深色界面、截图像素比对、控件吸附、识字、表格、滚动拼接、导出与选区助手。AI 测试分别使用模拟服务和本机运行的 Qwen 模型。
+
+主分支的 Windows CI 在每次构建时验证便携包与启动流程。虚拟机结果只代表该运行环境，不能代替多屏混合缩放、不同显卡和真实应用版本的兼容性测试。
+
 ## 隔离桌面对照测试
 
 `bench/desktop-v020` 上的专用工作流只允许在本仓库的 GitHub 托管 Windows 虚拟机中执行。不要在个人桌面运行测试助手。测试生成一份 WinForms 清单、一个仅含虚构文件的资源管理器目录和一个本地网页。Chrome 和资源管理器的控件命中率只对系统暴露的控件计算。原生按钮、输入框和静态标签优先使用 HWND 边界，其余控件继续从 UIA 获取候选。
