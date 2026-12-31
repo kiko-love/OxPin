@@ -125,6 +125,21 @@ fn group(mut words: Vec<Block>) -> Vec<Block> {
     out
 }
 
+// Suppress continuous rules and bars without losing labels sharing the same
+// scan line. Counting the total ink on a row also erases dense text.
+fn clear_rules(line: &mut [u8], background: u8) {
+    let min = (line.len() / 5).max(40);
+    let mut start = 0;
+    for i in 0..=line.len() {
+        if i == line.len() || line[i].abs_diff(background) <= 28 {
+            if i - start >= min {
+                line[start..i].fill(background);
+            }
+            start = i + 1;
+        }
+    }
+}
+
 // Projection for clean forms and tabular screenshots, including mixed-script
 // systems with no matching OCR pack. Suppress full-width/height rules first.
 fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
@@ -144,17 +159,8 @@ fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
         return None;
     }
     let mut data = gray.clone();
-    for y in 0..h {
-        if (0..w)
-            .filter(|&x| data[(x, y)][0].abs_diff(bg) > 28)
-            .count()
-            * 3
-            > w as usize
-        {
-            for x in 0..w {
-                data[(x, y)][0] = bg
-            }
-        }
+    for row in data.as_mut().chunks_exact_mut(w as usize) {
+        clear_rules(row, bg);
     }
     for x in 0..w {
         if (0..h)
@@ -265,6 +271,23 @@ mod tests {
             text: text.into(),
         }
     }
+    #[test]
+    fn chart_bars_do_not_erase_their_labels() {
+        for (paper, ink) in [(255, 12), (8, 210)] {
+            let mut row = [paper; 400];
+            row[10..22].fill(ink);
+            row[64..310].fill(ink);
+            row[358..382].fill(ink);
+            clear_rules(&mut row, paper);
+            assert_eq!(&row[10..22], &[ink; 12]);
+            assert_eq!(&row[64..310], &[paper; 246]);
+            assert_eq!(&row[358..382], &[ink; 24]);
+            row.fill(ink);
+            clear_rules(&mut row, paper);
+            assert_eq!(row, [paper; 400]);
+        }
+    }
+
     #[test]
     fn words_join_but_table_gutters_survive() {
         let blocks = group(vec![
