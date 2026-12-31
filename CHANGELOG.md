@@ -1,6 +1,6 @@
 # 变更记录
 
-## 0.5.0 · 未发布
+## [0.5.0](https://github.com/kiko-love/OxPin/releases/tag/v0.5.0) · 首个正式版 · 2027-01-01（UTC+8）
 
 ### 截图与贴图
 
