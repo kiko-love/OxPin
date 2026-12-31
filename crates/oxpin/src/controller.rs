@@ -100,7 +100,9 @@ fn handle_finish(
         && !finish.annotations.iter().any(|a| {
             matches!(
                 a.tool,
-                oxpin_annotate::Tool::Redact | oxpin_annotate::Tool::Mosaic
+                oxpin_annotate::Tool::Redact
+                    | oxpin_annotate::Tool::Mosaic
+                    | oxpin_annotate::Tool::Blur
             )
         }))
     .then(|| crop.clone());
@@ -110,6 +112,12 @@ fn handle_finish(
     }
 
     match finish.action {
+        oxpin_ui::FinishAction::Long(area, horizontal) => {
+            let _ = ui.try_send(UiEvent::Long(crop, area, horizontal));
+        }
+        oxpin_ui::FinishAction::Preview => {
+            let _ = ui.try_send(UiEvent::Preview(crop));
+        }
         oxpin_ui::FinishAction::Pin => {
             let event = match layers {
                 Some(base) => UiEvent::PinLayers(crop, base, finish.annotations.clone()),

@@ -67,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [Compare, Probes, Scenes, Quick, Quick2, Quick3, Warm, Warm2, Warm3, Outline, Outline2, Outline3]
+        app: [Studio, Compare, Probes, Scenes, Quick, Quick2, Quick3, Warm, Warm2, Warm3, Outline, Outline2, Outline3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -131,7 +131,7 @@ jobs:
           if ($scenario -eq 'Warm') { $env:LAB_IDLE='1'; $scenario='Quick' }
           ./scripts/lab/Run.ps1 -App $scenario -Rounds 100
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: failure()
+        if: failure() || matrix.app == 'Studio'
         with:
           name: fixture-${{ matrix.app }}
           path: fixture-*.png

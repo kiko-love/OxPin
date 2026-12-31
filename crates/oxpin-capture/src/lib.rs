@@ -3,7 +3,7 @@
 mod desktop;
 mod gdi;
 pub use desktop::Screen;
-pub use gdi::capture_desktop;
+pub use gdi::{capture_desktop, capture_region};
 
 use thiserror::Error;
 

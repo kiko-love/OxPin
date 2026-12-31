@@ -20,9 +20,16 @@ pub(super) enum Panel {
 
 impl OverlayWindow {
     pub(super) fn read_text(&mut self, quick: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.extract(quick, false, w, cx)
+    }
+    pub(super) fn read_code(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.extract(false, true, w, cx)
+    }
+    fn extract(&mut self, quick: bool, code: bool, w: &mut Window, cx: &mut Context<Self>) {
         if self.ocr.is_some() || self.origin.is_some() || self.active.is_some() {
             return;
         }
+        self.barcode = code;
         let scale = w.scale_factor();
         if self.selection.is_none()
             && let Some(hit) = self.picker.current()
@@ -54,7 +61,11 @@ impl OverlayWindow {
                 .ok_or_else(|| "读取截图选区失败".to_owned())?;
             drop(image);
             oxpin_annotate::redact(&mut crop.rgba, width, height, &masks);
-            oxpin_ocr::recognize(&crop.rgba, width, height)
+            if code {
+                oxpin_output::decode(&crop)
+            } else {
+                oxpin_ocr::recognize(&crop.rgba, width, height)
+            }
         });
         // 关闭面板会取消回调，迟到的结果不能改写剪贴板或已重新框选的区域。
         let task = cx.spawn_in(w, async move |view, cx| {
@@ -133,13 +144,21 @@ impl OverlayWindow {
                 h_flex()
                     .gap_2()
                     .child(Icon::new(Glyph::ScanText).text_color(cx.theme().primary))
-                    .child(div().font_semibold().child("提取文字"))
+                    .child(div().font_semibold().child(if self.barcode {
+                        "条码内容"
+                    } else {
+                        "提取文字"
+                    }))
                     .child(
                         div()
                             .flex_1()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
-                            .child("本机识别"),
+                            .child(if self.barcode {
+                                "离线识别 · 不打开链接"
+                            } else {
+                                "本机识别"
+                            }),
                     )
                     .child(
                         Button::new("ocr-close")

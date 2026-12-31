@@ -23,6 +23,8 @@ pub enum FinishAction {
     Save,
     Copy,
     Pin,
+    Preview,
+    Long(oxpin_capture::Screen, bool),
 }
 
 /// 覆盖层 → 宿主 的完成事件；坐标为帧内物理像素。
@@ -82,6 +84,7 @@ pub(super) struct OverlayWindow {
     strokes: Vec<Stroke>,
     active: Option<Annotation>,
     ocr: Option<ocr::Panel>,
+    barcode: bool,
     pub(super) quick_text: bool,
     pub(super) magnifier: bool,
     focus: FocusHandle,
@@ -135,6 +138,7 @@ impl OverlayWindow {
             strokes: vec![],
             active: None,
             ocr: None,
+            barcode: false,
             quick_text: false,
             magnifier: true,
             focus,
@@ -328,6 +332,9 @@ impl OverlayWindow {
             ("escape", _) if self.edit.picking => self.context_back(w, cx),
             ("escape", _) => w.remove_window(),
             ("enter", _) | ("s", true) => self.finish(FinishAction::Save, w),
+            ("q", false) => self.read_code(w, cx),
+            ("j", false) => self.long(key.modifiers.shift, w, cx),
+            ("o", false) => self.finish(FinishAction::Preview, w),
             ("e", false) if !key.modifiers.alt => self.read_text(false, w, cx),
             ("c", true) if key.modifiers.shift => self.read_text(true, w, cx),
             ("c", true) => self.finish(FinishAction::Copy, w),
@@ -498,6 +505,36 @@ impl OverlayWindow {
                 cx.notify();
             });
         }
+    }
+
+    fn long(&mut self, horizontal: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(r) = self.selection else { return };
+        let (x, y, width, height) = r.to_physical(w.scale_factor(), self.size.0, self.size.1);
+        if self.edit.pin_editor
+            || !self.strokes.is_empty()
+            || width.min(height) < 32
+            || u64::from(width) * u64::from(height) > 12_000_000
+        {
+            self.barcode = false;
+            self.ocr = Some(ocr::Panel::Error(
+                "请在标注前选取屏幕区域。边长至少 32 像素，面积不超过 1200 万像素。".into(),
+            ));
+            cx.notify();
+            return;
+        }
+        let [x, y] = self.edit.desktop.global([x, y]);
+        self.finish(
+            FinishAction::Long(
+                oxpin_capture::Screen {
+                    x,
+                    y,
+                    w: width as i32,
+                    h: height as i32,
+                },
+                horizontal,
+            ),
+            w,
+        )
     }
 
     fn finish(&mut self, action: FinishAction, window: &mut Window) {

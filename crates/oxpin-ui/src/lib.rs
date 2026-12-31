@@ -2,6 +2,7 @@
 mod overlay;
 mod pin;
 mod settings;
+mod studio;
 mod theme;
 
 use gpui_kit::component::{self, WindowExt, notification::Notification};
@@ -59,6 +60,9 @@ pub enum UiEvent {
         oxpin_capture::CaptureFrame,
         Vec<oxpin_annotate::Annotation>,
     ),
+    Long(oxpin_capture::CaptureFrame, oxpin_capture::Screen, bool),
+    Preview(oxpin_capture::CaptureFrame),
+    Export(oxpin_output::Document),
     PinClipboard,
     Pins(PinCommand),
     EditPin(
@@ -218,6 +222,36 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
             cx.spawn(async move |cx| {
                 while let Ok(event) = channels.inbox.recv().await {
                     match event {
+                        UiEvent::Long(frame, area, horizontal) => {
+                            if let Err(e) = studio::scroll::open(
+                                frame,
+                                area,
+                                horizontal,
+                                channels.events.clone(),
+                                cx,
+                            )
+                            .await
+                            {
+                                let _ = channels.events.try_send(UiEvent::Error(e));
+                            }
+                        }
+                        UiEvent::Preview(frame) => {
+                            let event = match cx
+                                .background_executor()
+                                .spawn(async move { oxpin_output::Document::new(frame) })
+                                .await
+                            {
+                                Ok(doc) => UiEvent::Export(doc),
+                                Err(e) => UiEvent::Error(e),
+                            };
+                            let _ = channels.events.try_send(event);
+                        }
+                        UiEvent::Export(doc) => {
+                            let cfg = config.read().unwrap_or_else(|p| p.into_inner()).clone();
+                            if let Err(e) = studio::open(doc, cfg, cx).await {
+                                let _ = channels.events.try_send(UiEvent::Error(e));
+                            }
+                        }
                         UiEvent::Pin(frame) => {
                             pins.open(
                                 frame,
