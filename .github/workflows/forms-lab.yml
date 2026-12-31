@@ -16,6 +16,10 @@ jobs:
       - name: Render and recognize 200 independent forms
         run: |
           ./scripts/New-FormSamples.ps1
-          ./scripts/Get-OcrModel.ps1 -Output target/release/deps/models/ppocrv5
+          $log=cargo test --locked --release -p oxpin-output --test forms --no-run --message-format json
+          if ($LASTEXITCODE) {throw 'Test build failed'}
+          $bin=@($log|ForEach-Object{($_|ConvertFrom-Json).executable}|Where-Object{$_ -and (Split-Path -Leaf $_) -like 'forms-*.exe'})
+          if ($bin.Count -ne 1) {throw 'Expected a single forms runner'}
+          ./scripts/Get-OcrModel.ps1 -Output (Join-Path (Split-Path -Parent $bin[0]) 'models/ppocrv5')
           $env:OXPIN_FORMS=(Resolve-Path target/form-corpus).Path
-          cargo test --locked --release -p oxpin-output --test forms -- --ignored --nocapture
+          & $bin[0] --ignored --nocapture
