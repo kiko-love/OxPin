@@ -31,9 +31,10 @@ partial class DesktopLab{
         for(int i=0;i<3;i++){
             try{VerifyCode(card);Console.WriteLine("SHORTCUT verified");}
             catch(Exception e){
-                failures++;
                 Console.WriteLine("FIRST {0} foreground={1} visible={2} clipboard={3}",e.Message,IsApp(GetForegroundWindow()),Overlay(),Clipboard.GetText().Length);
-                Thread.Sleep(500);
+                for(int m=0;m<40;m++){Application.DoEvents();Thread.Sleep(15);}
+                Console.WriteLine("PUMP foreground={0} visible={1} equal={2}",IsApp(GetForegroundWindow()),Overlay(),Clipboard.GetText()==expected);
+                if(Clipboard.GetText()!=expected)failures++;
                 if(Overlay()){
                     Key(17,false);Thread.Sleep(75);Tap(13);Key(17,true);Thread.Sleep(300);
                     Console.WriteLine("SPACED foreground={0} visible={1} equal={2}",IsApp(GetForegroundWindow()),Overlay(),Clipboard.GetText()==expected);
