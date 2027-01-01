@@ -65,6 +65,25 @@ impl OverlayWindow {
                 oxpin_output::decode(&crop)
             } else {
                 oxpin_annotate::redact(&mut crop.rgba, width, height, &masks);
+                #[cfg(target_os = "linux")]
+                if quick && (96..=1920).contains(&width) && (64..=1080).contains(&height) {
+                    let words = oxpin_ocr::layout::locate(&crop.rgba, width, height)?;
+                    if words.is_empty() {
+                        return Err("未找到可识别文字".into());
+                    }
+                    if (4..=64).contains(&words.len()) {
+                        // Preserve blank cells and spreadsheet-safe values on paste.
+                        let sheet = oxpin_output::sheet::Sheet::detect(&crop, &words);
+                        if sheet.ruled && sheet.rows.len() >= 2 && sheet.rows[0].len() >= 2 {
+                            return Ok(sheet.text(false, None, None));
+                        }
+                    }
+                    return Ok(words
+                        .into_iter()
+                        .map(|b| b.text)
+                        .collect::<Vec<_>>()
+                        .join("\n"));
+                }
                 oxpin_ocr::recognize(&crop.rgba, width, height)
             }
         });

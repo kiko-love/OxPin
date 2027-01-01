@@ -57,6 +57,7 @@ for i in {1..20}; do
         echo "Ctrl+Alt+R recognized: $(cat "$RUNNER_TEMP/result.txt")"
         kill -0 "$app"
         bash packaging/preview/x11-controls.sh
+        bash packaging/preview/x11-table.sh "$app"
         exit 0
     fi
 done
