@@ -53,7 +53,19 @@ if [[ $DESKTOP == KDE ]]; then
     wayland-scanner client-header "$xml" "$RUNNER_TEMP/seat.h"
     wayland-scanner private-code "$xml" "$RUNNER_TEMP/seat.c"
     cc -I"$RUNNER_TEMP" packaging/wayland/seat.c "$RUNNER_TEMP/seat.c" -lwayland-client -o "$RUNNER_TEMP/seat"
-    exec 3> >("$RUNNER_TEMP/seat")
+    # Register only this VM's input fixture with KService. KWin validates
+    # client executable identity and declared interfaces via desktop entries.
+    mkdir -p "$HOME/.local/share/applications"
+    cat > "$HOME/.local/share/applications/oxpin-test-seat.desktop" <<EOF
+[Desktop Entry]
+Name=OxPin virtual input fixture
+Type=Application
+Exec=$RUNNER_TEMP/seat
+NoDisplay=true
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
+EOF
+    kbuildsycoca5 --noincremental >"$log/kservice" 2>&1
+    exec 3> >("$RUNNER_TEMP/seat" || echo "Seat failed: $?" >&2)
 fi
 # Use the same 1280x800 test coordinates on both compositors.
 xd(){
@@ -76,7 +88,7 @@ xd(){
 }
 xd mousemove 700 400
 if [[ $DESKTOP == GNOME ]]; then xd key Super_L; sleep 2; fi
-oxpin --settings >"$log/oxpin" 2>&1 &
+WAYLAND_DEBUG=client oxpin --settings > >(grep --line-buffered -E 'wl_pointer.*(motion|button|enter)|^\[oxpin\]|panicked' >"$log/oxpin") 2>&1 &
 app=$!
 sleep 4
 kill -0 "$app"
@@ -99,7 +111,10 @@ sleep 3
 shot response
 if [[ $DESKTOP == KDE ]]; then xd mousemove 797 679 click 1; sleep 2; fi
 grep 'capture=' "$log/oxpin"
-xd mousemove 600 390 sleep .3 mousemove 620 410 sleep .35 mousedown 1 sleep .12 mousemove 799 530 sleep .2 mousemove 1040 690 sleep .1 mouseup 1
+sleep 2
+xd mousemove 600 390 sleep .4 mousemove 610 400 sleep .3 mousemove 620 410 sleep .35
+shot hover
+xd mousedown 1 sleep .12 mousemove 799 530 sleep .2 mousemove 1040 690 sleep .1 mouseup 1
 sleep 1
 shot selection
 xd key ctrl+c
