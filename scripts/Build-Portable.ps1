@@ -46,6 +46,11 @@ try {
         $files += Get-ChildItem -LiteralPath 'docs/licenses' -File -Filter '*.txt' | ForEach-Object {
             [IO.Path]::GetRelativePath($PWD, $_.FullName)
         }
+        # The Unix platform module is part of the workspace even on a Windows checkout.
+        $files += 'crates/oxpin-native/build.rs'
+        $files += Get-ChildItem -LiteralPath 'crates/oxpin-native/native' -File | Where-Object {
+            $_.Extension -in '.h','.c','.m'
+        } | ForEach-Object { [IO.Path]::GetRelativePath($PWD, $_.FullName) }
         foreach ($file in $files) {
             $relative = $file.Replace('\','/')
             if ($relative.StartsWith('..') -or [IO.Path]::IsPathRooted($relative)) { throw 'Unexpected source location' }

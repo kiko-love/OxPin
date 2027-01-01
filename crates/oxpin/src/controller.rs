@@ -46,6 +46,8 @@ pub fn run(
                 if delay != 0 {
                     std::thread::sleep(Duration::from_millis(delay.into()));
                 }
+                #[cfg(unix)]
+                oxpin_native::begin_capture();
                 // 利用 GDI 等待桌面合成的时间并行建立首个窗口的控件索引。
                 let cursor = oxpin_system::RegionDetector::cursor_position();
                 if let Some(point) = cursor {
@@ -62,6 +64,7 @@ pub fn run(
                             capture: before.elapsed(),
                         },
                     ),
+                    Err(oxpin_capture::CaptureError::Cancelled) => UiEvent::CaptureCancelled,
                     Err(err) => UiEvent::CaptureFailed(err.to_string()),
                 };
                 if events.try_send(result).is_err() {
@@ -201,6 +204,10 @@ fn save_png(crop: &CaptureFrame, config: &oxpin_config::Config) -> anyhow::Resul
 }
 
 fn copy_to_clipboard(crop: &CaptureFrame) -> anyhow::Result<()> {
+    #[cfg(target_os = "linux")]
+    if oxpin_capture::is_wayland() {
+        return oxpin_capture::wayland::copy(crop).map_err(anyhow::Error::msg);
+    }
     let mut clipboard = arboard::Clipboard::new()?;
     clipboard.set_image(arboard::ImageData {
         width: crop.width as usize,
@@ -211,6 +218,15 @@ fn copy_to_clipboard(crop: &CaptureFrame) -> anyhow::Result<()> {
 }
 
 fn clipboard_pin() -> anyhow::Result<CaptureFrame> {
+    #[cfg(target_os = "linux")]
+    if oxpin_capture::is_wayland() {
+        if let Ok(frame) = oxpin_capture::wayland::clipboard_image() {
+            return Ok(frame);
+        }
+        let text = oxpin_capture::wayland::clipboard_text()
+            .ok_or_else(|| anyhow::anyhow!("剪贴板中没有图片或文字"))?;
+        return clipboard_text(&text);
+    }
     let mut cp = arboard::Clipboard::new()?;
     if let Ok(image) = cp.get_image() {
         anyhow::ensure!(

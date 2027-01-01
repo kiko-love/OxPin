@@ -38,6 +38,17 @@ pub(super) struct Attachment {
 }
 impl Attachment {
     fn from_clipboard() -> Result<Self, String> {
+        #[cfg(target_os = "linux")]
+        if oxpin_capture::is_wayland() {
+            let frame = oxpin_capture::wayland::clipboard_image()?;
+            if frame.rgba.len() > 48 * 1024 * 1024 {
+                return Err("附图超过 1200 万像素".into());
+            }
+            return Ok(Self {
+                preview: image_from_rgba(frame.clone()),
+                frame: Arc::new(frame),
+            });
+        }
         let mut clipboard = arboard::Clipboard::new().map_err(|_| "无法读取剪贴板")?;
         let data = clipboard.get_image().map_err(|_| "剪贴板没有图片")?;
         if data.bytes.len() > 48 * 1024 * 1024 {
@@ -782,7 +793,7 @@ impl Desk {
             "model-save" => {
                 self.ai.save_model(w, cx)?;
                 self.status = if self.ai.draft(cx).has_key()? {
-                    "已保存，密钥由 Windows 凭据管理器保管"
+                    "已保存，密钥由 系统凭据管理器保管"
                 } else {
                     "已保存，当前配置未设置密钥"
                 }

@@ -18,7 +18,14 @@ pub fn apply(appearance: Appearance, cx: &mut App) {
     }
     Theme::update(cx, |t| {
         let dark = t.is_dark();
-        t.font_family = "Microsoft YaHei UI".into();
+        t.font_family = if cfg!(target_os = "macos") {
+            "PingFang SC"
+        } else if cfg!(target_os = "linux") {
+            "Noto Sans CJK SC"
+        } else {
+            "Microsoft YaHei UI"
+        }
+        .into();
         t.font_size = px(14.);
         t.radius = px(7.);
         t.radius_lg = px(11.);

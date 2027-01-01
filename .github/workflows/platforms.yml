@@ -1,0 +1,149 @@
+name: Native desktop previews
+on:
+  push:
+    branches: [preview/desktop-platforms]
+    paths-ignore: ['packaging/windows/**', '.github/workflows/windows-setup.yml']
+permissions:
+  contents: read
+jobs:
+  forms:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Render identical bilingual cells for both Unix engines
+        run: |
+          ./scripts/New-FormSamples.ps1 -CjkFont -Output target/form-corpus/columns
+          ./scripts/New-FormSamples.ps1 -Bilingual -Output target/form-corpus/inline
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: synthetic-forms
+          path: target/form-corpus
+          retention-days: 2
+  preview:
+    needs: forms
+    outputs:
+      linux_ready: ${{ steps.deb.outputs.ready }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_DEV_INCREMENTAL: "false"
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install X11 build tools and test desktop
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake clang libx11-dev libxrandr-dev libatspi2.0-dev libportal-dev at-spi2-core sway swaybg grim slurp xdg-desktop-portal-gtk wl-clipboard wtype jq pipewire-bin xdg-desktop-portal xdg-desktop-portal-wlr dbus-x11 gir1.2-gtk-3.0 python3-gi libx11-xcb-dev libxtst-dev libxext-dev libxfixes-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libfontconfig-dev libssl-dev libasound2-dev libwayland-dev libvulkan-dev mesa-vulkan-drivers libpangocairo-1.0-0 libpango1.0-dev libsecret-1-dev libsecret-tools libtesseract-dev x11-xserver-utils tesseract-ocr-eng tesseract-ocr-chi-sim fonts-noto-cjk fonts-dejavu-core xvfb xauth xdotool openbox xclip imagemagick
+      - name: Verify Linux recognition SDK and model
+        if: runner.os == 'Linux'
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: bash packaging/preview/linux-reader.sh
+      - name: Inspect compiler
+        run: rustc -Vv
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: deps
+        with:
+          path: |
+            target/debug
+            ~/.cargo/registry
+          key: platform-kit-v1-${{ runner.os }}-${{ runner.arch }}
+      - name: Build shared GPUI dependencies
+        run: cargo build --locked -p gpui-kit
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: |
+            target/debug
+            ~/.cargo/registry
+          key: platform-kit-v1-${{ runner.os }}-${{ runner.arch }}
+      - name: Test the application and native adapters
+        run: cargo test --locked --workspace --lib --bins
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: optimized
+        with:
+          path: target/release
+          key: platform-release-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: platform-release-v1-${{ runner.os }}-${{ runner.arch }}-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: synthetic-forms
+          path: target/form-corpus
+      - name: Exercise Linux fallback with no model, then stage the offline reader
+        if: runner.os == 'Linux'
+        env:
+          OXPIN_MIXED_ONLY: '1'
+          OMP_THREAD_LIMIT: '2'
+        run: |
+          for corpus in columns inline; do
+            OXPIN_FORMS="$GITHUB_WORKSPACE/target/form-corpus/$corpus" cargo test --locked -p oxpin-output --test forms -- --ignored --exact forms --nocapture
+          done
+          sudo install -Dm644 "$RUNNER_TEMP/reader/lib/libonnxruntime.so.1.32.0" /usr/lib/oxpin/libonnxruntime.so
+          sudo install -d /usr/share/oxpin/models/ppocrv5
+          sudo install -m644 "$RUNNER_TEMP/reader/model"/inference.* /usr/share/oxpin/models/ppocrv5/
+      - name: Measure text, cell positions and whole-table accuracy
+        env:
+          OXPIN_MIXED_ONLY: '1'
+          OMP_THREAD_LIMIT: '2'
+        run: |
+          export OXPIN_PACKAGED_READER=1
+          for corpus in columns inline; do
+            echo "Table corpus $corpus"
+            export OXPIN_FORMS="$GITHUB_WORKSPACE/target/form-corpus/$corpus"
+            cargo test --locked -p oxpin-output --test forms -- --ignored --exact forms --nocapture
+          done
+      - name: Build optimized desktop preview
+        run: cargo build --locked --release -p oxpin
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: steps.optimized.outputs.cache-hit != 'true'
+        with:
+          path: target/release
+          key: platform-release-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+      - name: Package and exercise the installed app
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: |
+          mkdir -p dist
+          git archive --format=tar.gz --prefix=OxPin/ -o dist/source.tar.gz HEAD
+          if [ "$RUNNER_OS" = Linux ]; then bash packaging/preview/linux.sh; else bash packaging/preview/mac.sh; fi
+      - name: Capture preview evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: evidence-${{ runner.os }}
+          path: dist/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Retain validated preview packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: preview-${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/*.deb
+            dist/*.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - id: deb
+        if: runner.os == 'Linux'
+        run: echo 'ready=yes' >> "$GITHUB_OUTPUT"
+  desktops:
+    needs: preview
+    # A DMG failure should not prevent diagnosing a validated DEB.
+    if: ${{ !cancelled() && needs.preview.outputs.linux_ready == 'yes' }}
+    uses: ./.github/workflows/wayland-desktops.yml

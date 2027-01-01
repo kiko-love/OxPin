@@ -1,0 +1,66 @@
+name: Windows installer
+on:
+  push:
+    branches: [preview/desktop-platforms]
+    paths: ['crates/oxpin-ui/src/overlay/ocr.rs', 'crates/oxpin/src/controller.rs', 'crates/oxpin-ui/src/lib.rs', 'crates/oxpin-ocr/src/mobile.rs', 'scripts/New-FormSamples.ps1', 'packaging/windows/**', 'packaging/OxPin.ico', '.github/workflows/windows-setup.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: ./.github/workflows/ci.yml
+  setup:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: OxPin-windows-x64
+          path: dist
+      - name: Package preview ZIP and test installation lifecycle
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: ./packaging/windows/Build.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Windows-setup
+          path: dist/setup/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  desktop:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [Capture, Quick, Studio]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b16059dc9787cf9dc238611cd629b65ccd975452
+          path: fixtures
+          sparse-checkout: scripts/lab
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: OxPin-windows-x64
+          path: dist
+      - name: Exercise the preview binary on a clean desktop
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: ./packaging/windows/Verify-Preview.ps1 -Suite ${{ matrix.suite }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: evidence-Windows-${{ matrix.suite }}
+          path: fixture-*.png
+          if-no-files-found: ignore
+          retention-days: 7

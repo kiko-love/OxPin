@@ -1,4 +1,18 @@
 use super::*;
+use gpui_kit::prelude::FluentBuilder;
+
+#[cfg(target_os = "linux")]
+fn portal_hint(desktop: &str) -> &'static str {
+    for name in desktop.split(':') {
+        if name.eq_ignore_ascii_case("GNOME") {
+            return "选择屏幕，按回车后框选";
+        }
+        if name.eq_ignore_ascii_case("KDE") {
+            return "移开授权窗口，截取后点保存";
+        }
+    }
+    "框选、标注与分享"
+}
 
 fn row(title: &'static str, hint: &'static str, control: impl IntoElement, cx: &App) -> Div {
     h_flex()
@@ -48,6 +62,13 @@ impl SettingsWindow {
                     .bg(cx.theme().sidebar_accent)
                     .text_color(cx.theme().sidebar_accent_foreground)
                     .child(Icon::new(Glyph::ScanLine).size(px(25.)));
+                let hint = "框选、标注与分享";
+                #[cfg(target_os = "linux")]
+                let hint = if oxpin_capture::is_wayland() {
+                    portal_hint(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
+                } else {
+                    hint
+                };
                 let detail = v_flex()
                     .flex_1()
                     .gap_1()
@@ -55,12 +76,14 @@ impl SettingsWindow {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(Kbd::label(this.cfg().hotkey_capture))
+                            .when(!oxpin_capture::is_wayland(), |el| {
+                                el.child(Kbd::label(this.cfg().hotkey_capture))
+                            })
                             .child(
                                 div()
                                     .text_sm()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child("框选、标注与分享"),
+                                    .child(hint),
                             ),
                     );
                 let capture = Button::new("capture-now")
@@ -86,6 +109,13 @@ impl SettingsWindow {
                             }),
                     )
                     .child(capture)
+                    .when(cfg!(target_os = "linux"), |el| {
+                        el.child(
+                            Button::new("quit-app")
+                                .label("退出")
+                                .on_click(|_, _, cx| cx.quit()),
+                        )
+                    })
             },
         );
         let startup = Self::item(cx, &["开机自启", "登录", "启动"], |this, cx| {
@@ -95,7 +125,7 @@ impl SettingsWindow {
                 .on_change(cx.listener(|this, on: &bool, w, cx| {
                     this.change(w, cx, |cfg| cfg.run_after_boot = *on);
                 }));
-            row("开机自启", "登录 Windows 后在系统托盘中运行", toggle, cx)
+            row("开机自启", "登录后在后台运行", toggle, cx)
         });
         let copy = Self::item(cx, &["剪贴板", "保存后自动复制"], |this, cx| {
             let toggle = Switch::new("auto-copy")
@@ -146,6 +176,12 @@ impl SettingsWindow {
                         cx,
                         &["截图快捷键", "热键", "录制"],
                         |this, cx| {
+                            if oxpin_capture::is_wayland() {
+                                return row("Wayland 快捷键","在系统键盘设置中添加自定义命令",v_flex().gap_1()
+                                    .child("截图    oxpin --capture")
+                                    .child("识字    oxpin --ocr")
+                                    .child("贴图    oxpin --pin"),cx);
+                            }
                             let label = if this.recording {
                                 "按下组合键…".to_owned()
                             } else {
@@ -178,7 +214,7 @@ impl SettingsWindow {
                                 .on_click(move |_, _, _| {
                                     let _ = events.try_send(UiEvent::CaptureText(Instant::now()));
                                 });
-                            let hint = if this.deps.text_hotkey.is_some() {
+                            let hint = if oxpin_capture::is_wayland() {"通过桌面快捷键或右侧按钮直接框选识字"}else if this.deps.text_hotkey.is_some() {
                                 "框选后在本机识别，自动复制文字"
                             } else {
                                 "热键已占用，点击按钮或在截图时按 E"
@@ -210,6 +246,10 @@ impl SettingsWindow {
                             })),cx)
                     }))
                     .item(Self::item(cx, &["预加载","识字","OCR"],|this,cx|{
+                        #[cfg(unix)]
+                        {let _=this;row("离线识字",if cfg!(target_os="macos"){"使用 macOS Vision 在本机识别"}else{"使用 Tesseract 在本机识别中英文"},div(),cx)}
+                        #[cfg(windows)]
+                        {
                         let modes=[Some(false),None,Some(true)];
                         let current=this.cfg().idle_ocr;
                         let desc=match current {
@@ -225,7 +265,7 @@ impl SettingsWindow {
                                     s.change(w,cx,|c|c.idle_ocr=modes[i]);
                                 }
                             }));
-                        row("识字加速",desc,group,cx)
+                        row("识字加速",desc,group,cx)}
                     }))
                     .item(Self::item(cx, &["截图延迟", "定时"], |this, cx| {
                         const DELAYS: [u32; 4] = [0, 100, 300, 1000];

@@ -5395,7 +5395,7 @@ dependencies = [
 
 [[package]]
 name = "oxpin"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5407,6 +5407,7 @@ dependencies = [
  "oxpin-annotate",
  "oxpin-capture",
  "oxpin-config",
+ "oxpin-native",
  "oxpin-storage",
  "oxpin-system",
  "oxpin-ui",
@@ -5414,10 +5415,11 @@ dependencies = [
 
 [[package]]
 name = "oxpin-ai"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-channel",
  "base64 0.22.1",
+ "oxpin-native",
  "reqwest",
  "serde",
  "serde_json",
@@ -5429,23 +5431,27 @@ dependencies = [
 
 [[package]]
 name = "oxpin-annotate"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
+ "oxpin-native",
  "tiny-skia",
  "windows 0.62.2",
 ]
 
 [[package]]
 name = "oxpin-capture"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
+ "image",
+ "oxpin-native",
+ "serde_json",
  "thiserror 2.0.21",
  "windows 0.62.2",
 ]
 
 [[package]]
 name = "oxpin-config"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "dirs 7.0.0",
  "jiff 1.1.1",
@@ -5454,17 +5460,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxpin-native"
+version = "0.6.0"
+dependencies = [
+ "cc",
+ "zeroize",
+]
+
+[[package]]
 name = "oxpin-ocr"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "image",
+ "oxpin-native",
  "sha2",
  "windows 0.62.2",
 ]
 
 [[package]]
 name = "oxpin-output"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "flate2",
  "image",
@@ -5478,7 +5493,7 @@ dependencies = [
 
 [[package]]
 name = "oxpin-storage"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "jiff 1.1.1",
  "rusqlite",
@@ -5487,10 +5502,12 @@ dependencies = [
 
 [[package]]
 name = "oxpin-system"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
+ "dirs 7.0.0",
  "global-hotkey",
  "muda",
+ "oxpin-native",
  "thiserror 2.0.21",
  "tray-icon",
  "windows 0.62.2",
@@ -5499,7 +5516,7 @@ dependencies = [
 
 [[package]]
 name = "oxpin-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "arboard",
  "async-channel",

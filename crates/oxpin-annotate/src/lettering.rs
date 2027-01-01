@@ -1,16 +1,20 @@
 //! Windows font fallback (including CJK). Render only the label's coverage mask.
+#[cfg(windows)]
 use windows::Win32::{
     Foundation::{COLORREF, RECT},
     Graphics::Gdi::*,
 };
+#[cfg(windows)]
 use windows::core::w;
 
+#[cfg(windows)]
 #[derive(Default)]
 struct MaskDc {
     dc: HDC,
     font: HFONT,
     bitmap: HBITMAP,
 }
+#[cfg(windows)]
 impl Drop for MaskDc {
     fn drop(&mut self) {
         // SAFETY: release the owning memory DC before its selected objects.
@@ -35,6 +39,16 @@ struct Mask {
 fn mask(label: &str, size: i32) -> Option<Mask> {
     font_mask(label, size, 600, false)
 }
+#[cfg(unix)]
+fn font_mask(label: &str, size: i32, weight: i32, _require_fit: bool) -> Option<Mask> {
+    let (width, height, alpha) = oxpin_native::mask(label, size, weight)?;
+    Some(Mask {
+        width,
+        height,
+        alpha,
+    })
+}
+#[cfg(windows)]
 fn font_mask(label: &str, size: i32, weight: i32, require_fit: bool) -> Option<Mask> {
     let mut text: Vec<u16> = label
         .chars()

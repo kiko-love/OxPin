@@ -26,6 +26,11 @@ fn hidden(cx: &App) -> WindowOptions {
     WindowOptions {
         show: false,
         focus: false,
+        window_min_size: Some(gpui_kit::size(px(906.), px(634.))),
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            point(px(0.), px(0.)),
+            gpui_kit::size(px(960.), px(680.)),
+        ))),
         ..SettingsWindow::options(cx)
     }
 }

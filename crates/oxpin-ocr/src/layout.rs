@@ -1,5 +1,5 @@
 //! Text locations in selection-local *physical* pixels. No work is scheduled
-//! until the user opens the inspector. Keep this path out of quick OCR.
+//! until the user explicitly requests OCR or opens the inspector.
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,6 +44,7 @@ pub struct Block {
     pub text: String,
 }
 
+#[cfg(windows)]
 fn windows_words(gray: &GrayImage) -> windows::core::Result<Vec<Block>> {
     let engine = engine()?;
     let im = prepare(gray.clone(), OcrEngine::MaxImageDimension()?);
@@ -78,6 +79,113 @@ fn windows_words(gray: &GrayImage) -> windows::core::Result<Vec<Block>> {
     Ok(out)
 }
 
+// Only enlarge small ruled tables. Require long strokes in both
+// directions, so normal text, photos and the quick single-line path stay cheap.
+#[cfg(any(target_os = "linux", test))]
+fn small_grid(rgba: &[u8], w: u32, h: u32) -> bool {
+    if !(96..=1920).contains(&w) || !(64..=1080).contains(&h) || rgba.len() != (w * h * 4) as usize
+    {
+        return false;
+    }
+    let stride = w as usize;
+    let channel = |i: usize| rgba[i * 4 + 1];
+    let rules = |width: usize, height: usize, step: usize, row: usize| {
+        let mut previous = None;
+        let mut count = 0;
+        for y in 2..height - 2 {
+            let mut pixels = 0;
+            for x in 0..width {
+                let i = y * row + x * step;
+                let v = channel(i);
+                if v.abs_diff(channel(i - row * 2)) >= 24 && v.abs_diff(channel(i + row * 2)) >= 24
+                {
+                    pixels += 1;
+                    if pixels * 4 >= width * 3 {
+                        if previous.is_none_or(|last| y - last >= 10) {
+                            previous = Some(y);
+                            count += 1;
+                            if count == 3 {
+                                return true;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        false
+    };
+    rules(stride, h as usize, 1, stride) && rules(h as usize, stride, stride, 1)
+}
+
+#[cfg(target_os = "linux")]
+fn native_words(rgba: &[u8], w: u32, h: u32) -> Result<Vec<oxpin_native::LocatedText>, String> {
+    // Tesseract can join a rule to a short CJK heading or drop punctuation
+    // at screen resolution. Keep the original pixels and boxes for export.
+    let src =
+        image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(w, h, rgba).ok_or("无效的选区图像")?;
+    let scaled = image::imageops::resize(&src, w * 2, h * 2, image::imageops::FilterType::Triangle);
+    let mut words = oxpin_native::recognize(scaled.as_raw(), w * 2, h * 2, true)?;
+    for word in &mut words {
+        let [x, y, w, h] = word.rect;
+        word.rect = [
+            x / 2,
+            y / 2,
+            (x + w).div_ceil(2) - x / 2,
+            (y + h).div_ceil(2) - y / 2,
+        ];
+    }
+    Ok(words)
+}
+
+#[cfg(unix)]
+pub fn locate(rgba: &[u8], w: u32, h: u32) -> Result<Vec<Block>, String> {
+    #[cfg(target_os = "linux")]
+    let words = if small_grid(rgba, w, h) {
+        if let Some(blocks) = projection(&grayscale(rgba, w, h)?) {
+            return Ok(blocks);
+        }
+        native_words(rgba, w, h)?
+    } else {
+        oxpin_native::recognize(rgba, w, h, false)?
+    };
+    #[cfg(not(target_os = "linux"))]
+    let words = oxpin_native::recognize(rgba, w, h, false)?;
+    let mut blocks = group(
+        words
+            .into_iter()
+            .map(|item| {
+                let [x, y, w, h] = item.rect;
+                Block {
+                    area: Area { x, y, w, h },
+                    text: item.text,
+                }
+            })
+            .collect(),
+    );
+    // Some native recognizers return an entire cell as one token. Restore
+    // a missing script separator only when the corresponding pixels are blank.
+    for block in &mut blocks {
+        if !block
+            .text
+            .chars()
+            .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c))
+            || !block.text.bytes().any(|c| c.is_ascii_alphanumeric())
+        {
+            continue;
+        }
+        let a = block.area.pad(3, w, h);
+        if !(8..=2048).contains(&a.w) || !(8..=150).contains(&a.h) {
+            continue;
+        }
+        let strip = image::GrayImage::from_fn(a.w, a.h, |x, y| {
+            let offset = (((a.y + y) * w + a.x + x) * 4) as usize;
+            image::Luma([rgba[offset + 1]])
+        });
+        block.text = spacing::restore_spacing(&strip, std::mem::take(&mut block.text));
+    }
+    Ok(blocks)
+}
 fn group(mut words: Vec<Block>) -> Vec<Block> {
     words.sort_by_key(|b| b.area.y + b.area.h / 2);
     let mut rows: Vec<Vec<Block>> = Vec::new();
@@ -127,6 +235,7 @@ fn group(mut words: Vec<Block>) -> Vec<Block> {
 
 // Suppress continuous rules and bars without losing labels sharing the same
 // scan line. Counting the total ink on a row also erases dense text.
+#[cfg(any(test, windows, target_os = "linux"))]
 fn clear_rules(line: &mut [u8], background: u8) {
     let min = (line.len() / 5).max(40);
     let mut start = 0;
@@ -142,7 +251,8 @@ fn clear_rules(line: &mut [u8], background: u8) {
 
 // Projection for clean forms and tabular screenshots, including mixed-script
 // systems with no matching OCR pack. Suppress full-width/height rules first.
-fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
+#[cfg(any(windows, target_os = "linux"))]
+pub(super) fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
     let (w, h) = gray.dimensions();
     if w < 12 || h < 10 || w > 5000 || h > 5000 {
         return None;
@@ -215,6 +325,9 @@ fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
         let im = imageops::crop_imm(&data, a.x, a.y, a.w, a.h).to_image();
         if let Some(text) = mobile::recognize(&im).filter(|t| !t.trim().is_empty()) {
             result.push(Block { area, text });
+        } else if cfg!(target_os = "linux") {
+            // Never lose an uncertain cell when the system reader can try the page.
+            return None;
         }
     }
     (!result.is_empty()).then_some(result)
@@ -222,6 +335,7 @@ fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
 
 /// Locate words in the OS recognizer, refine compact labels with the bundled
 /// reader. For isolated lines without a Windows language pack, use ink bands.
+#[cfg(windows)]
 pub fn locate(rgba: &[u8], w: u32, h: u32) -> Result<Vec<Block>, String> {
     if u64::from(w) * u64::from(h) > 24_000_000 {
         return Err("请缩小识别区域至 2400 万像素内".into());
@@ -255,6 +369,7 @@ pub fn locate(rgba: &[u8], w: u32, h: u32) -> Result<Vec<Block>, String> {
     }
     Ok(blocks)
 }
+#[cfg(windows)]
 fn same_digits(before: &str, after: &str) -> bool {
     before.len().abs_diff(after.len()) <= before.len() / 3 + 1
         && before
@@ -265,6 +380,22 @@ fn same_digits(before: &str, after: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_dense_ruled_inputs_need_grid_preprocessing() {
+        let mut data = vec![255u8; 160 * 96 * 4];
+        assert!(!small_grid(&data[..256], 160, 96));
+        assert!(!small_grid(&data, 160, 96));
+        for y in [6, 44, 88] {
+            data[y * 640..(y + 1) * 640].fill(110);
+        }
+        assert!(!small_grid(&data, 160, 96));
+        for x in [8, 72, 152] {
+            for y in 0..96 {
+                data[(160 * y + x) * 4 + 1] = 110;
+            }
+        }
+        assert!(small_grid(&data, 160, 96));
+    }
     fn word(x: u32, y: u32, text: &str) -> Block {
         Block {
             area: Area { x, y, w: 30, h: 16 },

@@ -193,7 +193,7 @@ impl Desk {
                 .child(labeled("模型 ID", &a.model))
                 .child(labeled("密钥", &a.key))
                 .child(self.hint(
-                    "密钥存于 Windows 凭据管理器。修改名称、地址或模型后需重新填写。",
+                    "密钥存于 系统凭据管理器。修改名称、地址或模型后需重新填写。",
                     cx,
                 ))
                 .child(

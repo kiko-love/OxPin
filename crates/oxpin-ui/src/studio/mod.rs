@@ -296,6 +296,10 @@ impl Studio {
 
 fn copy_png(doc: &Document) -> Result<String, String> {
     let f = doc.flatten()?;
+    #[cfg(target_os = "linux")]
+    if oxpin_capture::is_wayland() {
+        return oxpin_capture::wayland::copy(&f).map(|_| "已复制原尺寸图片".into());
+    }
     let mut cp = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     cp.set_image(arboard::ImageData {
         width: f.width as usize,
@@ -522,7 +526,7 @@ impl Render for Studio {
                         "1" => "png",
                         "2" => "jpeg",
                         "3" => "pdf",
-                        "c" if e.keystroke.modifiers.control => "copy",
+                        "c" if crate::shortcut(&e.keystroke.modifiers) => "copy",
                         _ => key,
                     },
                     w,
