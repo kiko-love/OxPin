@@ -10,7 +10,13 @@ export LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP="$DESKTOP" XDG_SESSION_TYPE=w
 export OXPIN_METRICS=1 RUST_BACKTRACE=1
 log=$RUNNER_TEMP/log
 mkdir -p "$HOME/.local/share" "$log" "$HOME/Pictures" "$HOME/.config/xdg-desktop-portal"
-shot(){ DISPLAY="$outer" import -window root "dist/$DESKTOP-$1.png"; }
+shot(){
+    if [[ $DESKTOP == KDE ]]; then
+        timeout 8s spectacle -b -n -f -o "$PWD/dist/$DESKTOP-$1.png"
+    else
+        DISPLAY="$outer" import -window root -crop 1280x800+160+109 +repage "dist/$DESKTOP-$1.png"
+    fi
+}
 trap 'shot end || true; tail -n 35 "$log"/* || true' EXIT
 openbox >"$log/openbox" 2>&1 &
 sleep .5
@@ -20,10 +26,10 @@ if [[ $DESKTOP == GNOME ]]; then
     gnome-shell --version
     gnome-shell --force-animations --nested --wayland --wayland-display=wayland-lab --no-x11 >"$log/compositor" 2>&1 &
 else
-    export KWIN_COMPOSE=Q KDE_FULL_SESSION=true KDE_SESSION_VERSION=5
+    export KWIN_COMPOSE=O2 KDE_FULL_SESSION=true KDE_SESSION_VERSION=5
     printf 'XDG_PICTURES_DIR="$HOME/Pictures"\n' >"$HOME/.config/user-dirs.dirs"
     kwin_wayland --version
-    kwin_wayland --x11-display "$DISPLAY" --width 1280 --height 800 --no-lockscreen --socket wayland-lab >"$log/compositor" 2>&1 &
+    env -u DISPLAY kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen --socket wayland-lab >"$log/compositor" 2>&1 &
 fi
 wm=$!
 for _ in {1..80}; do
@@ -43,9 +49,31 @@ busctl --user list | grep -E 'impl.portal|gnome.Shell|KWin'
 if [[ $DESKTOP == KDE ]]; then
     gdbus introspect --session --dest org.kde.KWin --object-path /Screenshot |grep -E 'screenshot|interface' || true
     gdbus call --session --dest org.kde.KWin --object-path /Effects --method org.kde.kwin.Effects.isEffectLoaded screenshot || true
-    dbus-monitor --session "type='error'" >"$log/errors" 2>&1 &
+    xml=$(find /usr/share -name fake-input.xml -print -quit)
+    wayland-scanner client-header "$xml" "$RUNNER_TEMP/seat.h"
+    wayland-scanner private-code "$xml" "$RUNNER_TEMP/seat.c"
+    cc -I"$RUNNER_TEMP" packaging/wayland/seat.c "$RUNNER_TEMP/seat.c" -lwayland-client -o "$RUNNER_TEMP/seat"
+    exec 3> >("$RUNNER_TEMP/seat")
 fi
-xd(){ DISPLAY="$outer" xdotool "$@"; }
+# Use the same 1280x800 test coordinates on both compositors.
+xd(){
+    if [[ $DESKTOP == GNOME ]]; then DISPLAY="$outer" xdotool "$@"; return; fi
+    while (( $# )); do
+        case "$1" in
+            mousemove) echo "move $(($2-160)) $(($3-109))" >&3; shift 3;;
+            mousedown) echo "button 1" >&3; shift 2;;
+            mouseup) echo "button 0" >&3; shift 2;;
+            click) sleep .25; echo 'button 1' >&3; sleep .1; echo 'button 0' >&3; shift 2;;
+            sleep) sleep "$2"; shift 2;;
+            key) case "$2" in
+                ctrl+c) printf 'key 29 1\nkey 46 1\nkey 46 0\nkey 29 0\n' >&3;;
+                Escape) printf 'key 1 1\nkey 1 0\n' >&3;;
+                *) return 8;;
+            esac; shift 2;;
+            *) return 8;;
+        esac
+    done
+}
 xd mousemove 700 400
 if [[ $DESKTOP == GNOME ]]; then xd key Super_L; sleep 2; fi
 oxpin --settings >"$log/oxpin" 2>&1 &
@@ -71,7 +99,7 @@ sleep 3
 shot response
 if [[ $DESKTOP == KDE ]]; then xd mousemove 797 679 click 1; sleep 2; fi
 grep 'capture=' "$log/oxpin"
-xd mousemove 620 410 mousedown 1 sleep .12 mousemove 799 530 sleep .2 mousemove 1040 690 sleep .1 mouseup 1
+xd mousemove 600 390 sleep .3 mousemove 620 410 sleep .35 mousedown 1 sleep .12 mousemove 799 530 sleep .2 mousemove 1040 690 sleep .1 mouseup 1
 sleep 1
 shot selection
 xd key ctrl+c

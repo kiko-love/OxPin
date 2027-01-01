@@ -32,7 +32,7 @@ jobs:
           if [[ $DESKTOP == GNOME ]]; then
             packages=(gnome-shell gnome-settings-daemon gnome-session-bin xdg-desktop-portal-gnome)
           else
-            packages=(kwin-wayland plasma-workspace xdg-desktop-portal-kde qtwayland5 breeze)
+            packages=(kwin-wayland plasma-workspace xdg-desktop-portal-kde qtwayland5 breeze plasma-wayland-protocols libwayland-dev kde-spectacle)
           fi
           sudo apt-get update -qq
           sudo apt-get install -yq --no-install-recommends "${packages[@]}" xvfb x11-utils xauth openbox xdotool xclip imagemagick dbus-x11 libgl1-mesa-dri mesa-vulkan-drivers pipewire-bin wireplumber xdg-desktop-portal-gtk gir1.2-gtk-3.0 python3-gi ./dist/*.deb
