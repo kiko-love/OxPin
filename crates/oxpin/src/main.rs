@@ -89,6 +89,15 @@ fn main() -> anyhow::Result<()> {
     const OCR_KEY: &str = "Ctrl+Alt+R";
     #[cfg(not(target_os = "linux"))]
     const OCR_KEY: &str = "Ctrl+Alt+T";
+    #[cfg(target_os = "macos")]
+    let optional_key = |key: &str| {
+        hotkey
+            .as_ref()?
+            .additional(key)
+            .map_err(|e| eprintln!("[oxpin] shortcut registration {key}: {e}"))
+            .ok()
+    };
+    #[cfg(not(target_os = "macos"))]
     let optional_key = |key: &str| {
         native_keys
             .then(|| oxpin_system::HotkeyManager::new(key).ok())
@@ -99,6 +108,10 @@ fn main() -> anyhow::Result<()> {
         .as_ref()
         .and_then(|manager| manager.capture())
         .map(|key| key.id());
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("OXPIN_METRICS").is_some() {
+        eprintln!("[oxpin] OCR shortcut active={}", text_id.is_some());
+    }
     let pin_key = optional_key("F3");
     let hide_key = optional_key("Ctrl+Shift+F3");
     let pin_id = pin_key.as_ref().and_then(|m| m.capture()).map(|k| k.id());

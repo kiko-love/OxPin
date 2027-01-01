@@ -133,7 +133,14 @@ static int control(const char **argv) {
         if(image.pixelsWide!=w || image.pixelsHigh!=h)return 12;
         before=board.changeCount;
         mouse(kCGEventMouseMoved,x-350,y-78);
-        key(17,kCGEventFlagMaskControl|kCGEventFlagMaskAlternate);
+        CGKeyCode codes[]={59,58,17,17,58,59};
+        CGEventFlags ctrl=kCGEventFlagMaskControl,both=ctrl|kCGEventFlagMaskAlternate;
+        CGEventFlags flags[]={ctrl,both,both,both,ctrl,0};
+        for (int k=0;k<6;k++) {
+            CGEventRef e=CGEventCreateKeyboardEvent(NULL,codes[k],k<3);
+            CGEventSetFlags(e,flags[k]); CGEventPost(kCGHIDEventTap,e); CFRelease(e);
+            usleep(70000);
+        }
         sleep(1);
         mouse(kCGEventLeftMouseDown,x-350,y-78);
         mouse(kCGEventLeftMouseDragged,x-220,y-60);

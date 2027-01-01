@@ -35,6 +35,7 @@ cc -I"$RUNNER_TEMP" packaging/preview/wayland-pointer.c "$RUNNER_TEMP/pointer.c"
 exec 3> >("$RUNNER_TEMP/seat")
 seat(){ echo "$*" >&3; }
 wtype -s 100000 &
+keyboard=$!
 sleep .4
 seat set 100 126
 swaymsg focus output HEADLESS-1 >/dev/null
@@ -158,12 +159,22 @@ grim -o HEADLESS-1 dist/wayland-pin.png
 kill "$app"
 wait "$app" || true
 app=''
+kill "$keyboard" || true
 swaymsg output HEADLESS-2 disable
 swaymsg output HEADLESS-1 mode 1280x720 scale 1
 sleep .6
 mkdir -p "$RUNNER_TEMP/config/xdg-desktop-portal"
 printf '[preferred]\ndefault=wlr\norg.freedesktop.impl.portal.Screenshot=wlr\n' >"$RUNNER_TEMP/config/xdg-desktop-portal/portals.conf"
-XDG_CONFIG_HOME="$RUNNER_TEMP/config" dbus-run-session -- env -u SWAYSOCK timeout 32s oxpin --capture >"$RUNNER_TEMP/portal.log" 2>&1 &
+XDG_CONFIG_HOME="$RUNNER_TEMP/config" dbus-run-session -- bash -e -c '
+    pipewire >"$RUNNER_TEMP/pipewire.log" 2>&1 &
+    pw=$!
+    sleep .6
+    /usr/libexec/xdg-desktop-portal-wlr -l DEBUG >"$RUNNER_TEMP/wlr.log" 2>&1 &
+    backend=$!
+    sleep .6
+    env -u SWAYSOCK timeout 25s oxpin --capture || true
+    kill "$pw" "$backend" || true
+' >"$RUNNER_TEMP/portal.log" 2>&1 &
 client=$!
 for _ in {1..100}; do
     if grep -q 'capture=' "$RUNNER_TEMP/portal.log"; then break; fi
@@ -174,6 +185,8 @@ if grep -q 'capture=' "$RUNNER_TEMP/portal.log"; then
     wtype -k Escape
     echo "XDG screenshot portal returned a renderable frame"
 else
+    tail -18 "$RUNNER_TEMP/wlr.log"
+    tail -14 "$RUNNER_TEMP/portal.log"
     echo "::warning::Portal did not return pixels on this compositor. Check the desktop backend and interactive authorization."
 fi
 wait "$client" || true

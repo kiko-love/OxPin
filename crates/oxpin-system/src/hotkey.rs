@@ -131,7 +131,10 @@ const DIGIT_CODES: [Code; 10] = [
 /// 全局热键管理器。必须在主线程创建（其内部窗口依赖该线程的消息泵）；
 /// 设置页可通过 [`HotkeyManager::set_capture`] 动态更换热键。
 pub struct HotkeyManager {
+    #[cfg(not(target_os = "macos"))]
     manager: GlobalHotKeyManager,
+    #[cfg(target_os = "macos")]
+    manager: std::rc::Rc<GlobalHotKeyManager>,
     current: Option<HotKey>,
     paused: bool,
 }
@@ -141,6 +144,8 @@ impl HotkeyManager {
     pub fn new(capture_spec: &str) -> Result<Self, HotkeyError> {
         let manager =
             GlobalHotKeyManager::new().map_err(|e| HotkeyError::Register(e.to_string()))?;
+        #[cfg(target_os = "macos")]
+        let manager = std::rc::Rc::new(manager);
         let mut this = Self {
             manager,
             current: None,
@@ -148,6 +153,19 @@ impl HotkeyManager {
         };
         this.set_capture(capture_spec)?;
         Ok(this)
+    }
+
+    /// Carbon permits only one installation of the same event handler on
+    /// the application target. Share its registration across all shortcuts.
+    #[cfg(target_os = "macos")]
+    pub fn additional(&self, spec: &str) -> Result<Self, HotkeyError> {
+        let mut binding = Self {
+            manager: self.manager.clone(),
+            current: None,
+            paused: false,
+        };
+        binding.set_capture(spec)?;
+        Ok(binding)
     }
 
     /// 更换截图热键：先注册新键，再释放旧键。新旧相同时为无操作。
@@ -207,6 +225,17 @@ impl HotkeyManager {
                 Ok(_) => continue,
                 Err(_) => return false,
             }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for HotkeyManager {
+    fn drop(&mut self) {
+        if !self.paused
+            && let Some(key) = self.current.take()
+        {
+            let _ = self.manager.unregister(key);
         }
     }
 }
