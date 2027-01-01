@@ -23,12 +23,13 @@ static bool wayland(void){
 
 // The portal owns this file. Never remove, rename or log its path. Request a
 // screenshot only when the user triggers capture, not at application startup.
-typedef struct { GMainLoop *loop; char *path; } PortalReply;
+typedef struct { GMainLoop *loop; char *path; bool dismissed; } PortalReply;
 static void received(GObject *source,GAsyncResult *result,gpointer data) {
     PortalReply *reply=data;
     GError *error=NULL;
     gchar *uri=xdp_portal_take_screenshot_finish(XDP_PORTAL(source),result,&error);
     if(error){
+        reply->dismissed=g_error_matches(error,G_IO_ERROR,G_IO_ERROR_CANCELLED);
         if(getenv("OXPIN_METRICS"))fprintf(stderr,"[oxpin] screenshot portal %s (%d)\n",g_quark_to_string(error->domain),error->code);
         g_error_free(error);
     }
@@ -42,10 +43,10 @@ static gboolean expire_request(gpointer request) {
     g_cancellable_cancel(request);
     return G_SOURCE_REMOVE;
 }
-bool ox_portal_path(char *path,int capacity) {
+int ox_portal_path(char *path,int capacity) {
     GMainContext *context=g_main_context_new();
     g_main_context_push_thread_default(context);
-    PortalReply reply={g_main_loop_new(context,FALSE),NULL};
+    PortalReply reply={.loop=g_main_loop_new(context,FALSE)};
     XdpPortal *portal=xdp_portal_new();
     GCancellable *cancel=g_cancellable_new();
     GSource *timeout=g_timeout_source_new_seconds(90);
@@ -60,6 +61,7 @@ bool ox_portal_path(char *path,int capacity) {
     }
     g_source_destroy(timeout);
     g_source_unref(timeout);
+    bool timed_out=g_cancellable_is_cancelled(cancel);
     g_object_unref(cancel);
     g_main_loop_unref(reply.loop);
     g_main_context_pop_thread_default(context);
@@ -67,7 +69,7 @@ bool ox_portal_path(char *path,int capacity) {
     bool ok=reply.path && strlen(reply.path)<(size_t)capacity;
     if(ok)strcpy(path,reply.path);
     g_free(reply.path);
-    return ok;
+    return ok ? 1 : (reply.dismissed && !timed_out ? 0 : -1);
 }
 static _Thread_local Display *connection;
 static _Thread_local bool failed;

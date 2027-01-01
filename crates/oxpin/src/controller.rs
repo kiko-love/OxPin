@@ -64,6 +64,7 @@ pub fn run(
                             capture: before.elapsed(),
                         },
                     ),
+                    Err(oxpin_capture::CaptureError::Cancelled) => UiEvent::CaptureCancelled,
                     Err(err) => UiEvent::CaptureFailed(err.to_string()),
                 };
                 if events.try_send(result).is_err() {

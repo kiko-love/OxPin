@@ -126,7 +126,7 @@ fn layout(
     windows
 }
 
-fn desktop(snapshot: bool) -> Result<CaptureFrame, String> {
+fn desktop(snapshot: bool) -> Result<CaptureFrame, CaptureError> {
     if snapshot {
         oxpin_native::compositor::publish(Vec::new());
     }
@@ -142,7 +142,7 @@ fn desktop(snapshot: bool) -> Result<CaptureFrame, String> {
                 400_000_000,
             )
         {
-            let frame = png(&data)?;
+            let frame = png(&data).map_err(CaptureError::Desktop)?;
             if snapshot
                 && let Some(tree) = query("/usr/bin/swaymsg", &["-r", "-t", "get_tree"], 4_000_000)
             {
@@ -152,19 +152,20 @@ fn desktop(snapshot: bool) -> Result<CaptureFrame, String> {
         }
     }
     let file = oxpin_native::portal_screenshot()
-        .ok_or("未获得截图。请检查系统截图授权及桌面门户服务，或重新尝试。")?;
+        .map_err(|message| CaptureError::Desktop(message.into()))?
+        .ok_or(CaptureError::Cancelled)?;
     let mut buf = Vec::new();
     std::fs::File::open(file)
         .and_then(|f| f.take(400_000_001).read_to_end(&mut buf))
-        .map_err(|_| "无法读取桌面门户返回的图片")?;
+        .map_err(|_| CaptureError::Desktop("无法读取桌面门户返回的图片".into()))?;
     if buf.len() > 400_000_000 {
-        return Err("桌面图片超过支持尺寸".into());
+        return Err(CaptureError::Desktop("桌面图片超过支持尺寸".into()));
     }
-    png(&buf)
+    png(&buf).map_err(CaptureError::Desktop)
 }
 
 pub(crate) fn capture(region: Option<Screen>) -> Result<(BgraFrame, Screen), CaptureError> {
-    let mut f = desktop(region.is_none()).map_err(CaptureError::Desktop)?;
+    let mut f = desktop(region.is_none())?;
     let full = Screen {
         x: 0,
         y: 0,
@@ -192,7 +193,10 @@ pub(crate) fn capture(region: Option<Screen>) -> Result<(BgraFrame, Screen), Cap
 }
 
 pub fn copy(f: &CaptureFrame) -> Result<(), String> {
-    let mut child = Command::new("/usr/bin/wl-copy")
+    // Some compositors never grant the helper focus after a portal closes.
+    // Bound the wait including the pipe write, as we do for clipboard reads.
+    let mut child = Command::new("/usr/bin/timeout")
+        .args(["-k", "1s", "8s", "/usr/bin/wl-copy"])
         .args(["--type", "image/png"])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

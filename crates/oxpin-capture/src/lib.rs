@@ -18,6 +18,8 @@ pub use gdi::GdiBackend;
 
 #[derive(Debug, Error)]
 pub enum CaptureError {
+    #[error("已取消截图")]
+    Cancelled,
     #[error("GDI 调用失败: {0}")]
     Gdi(String),
     #[error("{0}")]

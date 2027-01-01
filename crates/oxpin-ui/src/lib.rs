@@ -101,6 +101,7 @@ pub enum UiEvent {
         at: [i32; 2],
         regions: Vec<SnapRect>,
     },
+    CaptureCancelled,
     CaptureFailed(String),
     Error(String),
     OpenSettings,
@@ -588,8 +589,14 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 }
                             }
                         }
-                        UiEvent::OpenSettings | UiEvent::Error(_) | UiEvent::CaptureFailed(_) => {
-                            if matches!(event, UiEvent::CaptureFailed(_)) {
+                        UiEvent::OpenSettings
+                        | UiEvent::Error(_)
+                        | UiEvent::CaptureFailed(_)
+                        | UiEvent::CaptureCancelled => {
+                            if matches!(
+                                event,
+                                UiEvent::CaptureFailed(_) | UiEvent::CaptureCancelled
+                            ) {
                                 pending = false;
                                 if refreshing && let Some(h) = screen_handle {
                                     let _ = h.update(cx, |_, w, _| {
@@ -601,6 +608,10 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                     pins.suspend(false, cx)
                                 }
                                 refreshing = false;
+                                prefetched = None;
+                                if matches!(event, UiEvent::CaptureCancelled) {
+                                    continue;
+                                }
                             }
                             if !settings.is_some_and(|h| {
                                 h.update(cx, |_, w, _| w.activate_window()).is_ok()

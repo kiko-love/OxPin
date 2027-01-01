@@ -64,6 +64,8 @@ fn forms() {
     eprintln!("Form evaluation elapsed {:?}", start.elapsed());
     if mixed_only {
         assert!(found[4] >= 38, "mixed table geometry");
+        #[cfg(windows)]
+        assert!(complete[4] >= 38, "mixed-script cells and decimal amounts");
         return;
     }
     assert!(complete[4] >= 38, "mixed table including all nine cells");

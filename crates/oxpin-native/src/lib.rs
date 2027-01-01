@@ -12,7 +12,7 @@ unsafe extern "C" {
     #[cfg(target_os = "macos")]
     fn ox_handle(view: *mut c_void) -> isize;
     #[cfg(target_os = "linux")]
-    fn ox_portal_path(path: *mut c_char, capacity: i32) -> bool;
+    fn ox_portal_path(path: *mut c_char, capacity: i32) -> i32;
     fn ox_start();
     fn ox_begin_capture();
     fn ox_monitors(rects: *mut i32, capacity: i32) -> i32;
@@ -261,14 +261,26 @@ mod tests {
     }
 }
 #[cfg(target_os = "linux")]
-pub fn portal_screenshot() -> Option<std::path::PathBuf> {
+pub fn portal_screenshot() -> Result<Option<std::path::PathBuf>, &'static str> {
     use std::os::unix::ffi::OsStrExt;
     let mut path = [0u8; 4096];
     // The blocking portal request runs on the capture worker, never the UI.
-    if !unsafe { ox_portal_path(path.as_mut_ptr().cast(), path.len() as i32) } {
-        return None;
+    // SAFETY: the native call writes at most capacity bytes and copies the
+    // result before its private event loop exits. No pointer is retained.
+    match unsafe { ox_portal_path(path.as_mut_ptr().cast(), path.len() as i32) } {
+        0 => return Ok(None),
+        1 => {}
+        _ => return Err("系统未返回截图，请检查桌面门户或重新选择屏幕"),
     }
-    let path = std::ffi::OsStr::from_bytes(CStr::from_bytes_until_nul(&path).ok()?.to_bytes());
+    let invalid = "无法读取系统返回的截图文件";
+    let path = std::ffi::OsStr::from_bytes(
+        CStr::from_bytes_until_nul(&path)
+            .map_err(|_| invalid)?
+            .to_bytes(),
+    );
     let path = std::path::Path::new(path);
-    (path.is_absolute() && path.is_file()).then(|| path.to_path_buf())
+    if !path.is_absolute() || !path.is_file() {
+        return Err(invalid);
+    }
+    Ok(Some(path.to_path_buf()))
 }
