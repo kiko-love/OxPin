@@ -18,8 +18,10 @@ pipewire >"$log/pipewire" 2>&1 &
 if [[ $DESKTOP == GNOME ]]; then
     export GNOME_SHELL_SLOWDOWN_FACTOR=2 MUTTER_DEBUG_DUMMY_MODE_SPECS=1280x800
     gnome-shell --version
-    gnome-shell --nested --wayland --wayland-display=wayland-lab --no-x11 >"$log/compositor" 2>&1 &
+    gnome-shell --force-animations --nested --wayland --wayland-display=wayland-lab --no-x11 >"$log/compositor" 2>&1 &
 else
+    export KWIN_COMPOSE=Q KDE_FULL_SESSION=true KDE_SESSION_VERSION=5
+    printf 'XDG_PICTURES_DIR="$HOME/Pictures"\n' >"$HOME/.config/user-dirs.dirs"
     kwin_wayland --version
     kwin_wayland --x11-display "$DISPLAY" --width 1280 --height 800 --no-lockscreen --socket wayland-lab >"$log/compositor" 2>&1 &
 fi
@@ -30,7 +32,7 @@ for _ in {1..80}; do
     sleep .2
 done
 test -S "$XDG_RUNTIME_DIR/wayland-lab"
-sleep 4
+sleep 6
 xwininfo -root -tree | head -30 || true
 unset DISPLAY
 export WAYLAND_DISPLAY=wayland-lab GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
@@ -38,9 +40,14 @@ printf '[preferred]\ndefault=%s;gtk;\norg.freedesktop.impl.portal.Screenshot=%s\
 dbus-update-activation-environment WAYLAND_DISPLAY GDK_BACKEND QT_QPA_PLATFORM XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR
 gdbus introspect --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop | grep -F 'interface org.freedesktop.portal.Screenshot'
 busctl --user list | grep -E 'impl.portal|gnome.Shell|KWin'
+if [[ $DESKTOP == KDE ]]; then
+    gdbus introspect --session --dest org.kde.KWin --object-path /Screenshot |grep -E 'screenshot|interface' || true
+    gdbus call --session --dest org.kde.KWin --object-path /Effects --method org.kde.kwin.Effects.isEffectLoaded screenshot || true
+    dbus-monitor --session "type='error'" >"$log/errors" 2>&1 &
+fi
 xd(){ DISPLAY="$outer" xdotool "$@"; }
 xd mousemove 700 400
-if [[ $DESKTOP == GNOME ]]; then xd key Super_L; sleep 1; fi
+if [[ $DESKTOP == GNOME ]]; then xd key Super_L; sleep 2; fi
 oxpin --settings >"$log/oxpin" 2>&1 &
 app=$!
 sleep 4
