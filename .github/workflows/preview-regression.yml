@@ -2,7 +2,7 @@ name: Desktop regression probes
 on:
   push:
     branches: [preview/desktop-platforms]
-    paths: ['.github/workflows/preview-regression.yml', 'packaging/preview/windows-probes.ps1']
+    paths: ['scripts/New-FormSamples.ps1', 'crates/oxpin-ocr/**', 'crates/oxpin-output/**', '.github/workflows/preview-regression.yml', 'packaging/preview/windows-probes.ps1']
 permissions:
   contents: read
 jobs:

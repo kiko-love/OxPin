@@ -30,6 +30,14 @@ Get-Content "$env:RUNNER_TEMP/tests.jsonl" | ForEach-Object {
     $msg=$_ | ConvertFrom-Json
     if($msg.executable -and $msg.profile.test){$bins[$msg.target.name]=$msg.executable}
 }
+# Integration tests link the normal library (no cfg(test) model override).
+# Use the same verified files next to the executable as in the installer.
+$models=Join-Path (Split-Path -Parent $bins['forms']) 'models/ppocrv5'
+[void][IO.Directory]::CreateDirectory($models)
+foreach($file in 'inference.yml','inference.onnx'){
+    Copy-Item (Join-Path $env:OXPIN_OCR_MODEL_DIR $file) $models -Force
+}
+./scripts/Get-OcrModel.ps1 -Output $models
 $fixtureApp=Start-Process -FilePath $hostPath -ArgumentList 'Fixture' -WindowStyle Hidden -PassThru
 try {
     Start-Sleep -Seconds 3
