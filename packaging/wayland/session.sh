@@ -134,6 +134,32 @@ grant_screen(){
 }
 grant_screen --capture '' 1
 sleep 2
+read -r bx by bw bh tx ty tw th < <(/usr/bin/python3 packaging/wayland/verify-controls.py "dist/$DESKTOP-source.png")
+echo "Expected GTK button $bx $by $bw $bh and transparent label $tx $ty $tw $th"
+hover_control(){
+    local name=$1 x=$2 y=$3 w=$4 h=$5
+    xd mousemove $((x+160+w/2-10)) $((y+109+h/2)) sleep .4 mousemove $((x+160+w/2)) $((y+109+h/2)) sleep .6
+    shot "$name"
+    grep -E "depth=([3-9]|[1-9][0-9]+) leaf=Some\\(SnapRect \\{ x: $x, y: $y, w: $w, h: $h \\}" "$log/oxpin" | tail -1
+}
+hover_control controls "$bx" "$by" "$bw" "$bh"
+hover_control label "$tx" "$ty" "$tw" "$th"
+xd click 1 sleep .7 key ctrl+c
+sleep 1
+timeout 7s wl-paste --type image/png >"dist/$DESKTOP-label-copy.png"
+test "$(identify -format '%wx%h' "dist/$DESKTOP-label-copy.png")" = "${tw}x${th}"
+compare_crop(){
+    local source
+    source=$(find "$HOME" -type f -iname 'Screenshot*.png' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
+    test -s "$source"
+    convert "$source" -crop "$1" +repage -alpha off -depth 8 "RGB:$RUNNER_TEMP/source.rgb"
+    convert "$2" -alpha off -depth 8 "RGB:$RUNNER_TEMP/clip.rgb"
+    cmp "$RUNNER_TEMP/source.rgb" "$RUNNER_TEMP/clip.rgb"
+}
+compare_crop "${tw}x${th}+$tx+$ty" "dist/$DESKTOP-label-copy.png"
+echo "$DESKTOP native controls matched button and transparent label, label RGB identical"
+grant_screen --capture drag- 2
+sleep 2
 xd mousemove 695 410 sleep .5
 # Mutter can keep a fractional enter point until the first grabbed motion.
 # Anchor the drag to the actual Wayland event instead of an outer X warp.
@@ -161,11 +187,7 @@ sleep 1
 timeout 7s wl-paste --type image/png >"dist/$DESKTOP-copy.png"
 identify "dist/$DESKTOP-copy.png"
 test "$(identify -format '%wx%h' "dist/$DESKTOP-copy.png")" = 421x281
-source=$(find "$HOME" -type f -iname 'Screenshot*.png' -print -quit)
-test -s "$source"
-convert "$source" -crop "421x281+$left+$y" +repage -alpha off -depth 8 "RGB:$RUNNER_TEMP/source.rgb"
-convert "dist/$DESKTOP-copy.png" -alpha off -depth 8 "RGB:$RUNNER_TEMP/clip.rgb"
-cmp "$RUNNER_TEMP/source.rgb" "$RUNNER_TEMP/clip.rgb"
+compare_crop "421x281+$left+$y" "dist/$DESKTOP-copy.png"
 echo "$DESKTOP native Wayland portal and clipboard match all 118301 RGB pixels"
 oxpin --pin
 sleep 2
@@ -178,7 +200,7 @@ kill "$fixture"
 /usr/bin/python3 packaging/wayland/flight.py >"$log/flight" 2>&1 &
 sleep 2
 shot document
-grant_screen --ocr ocr- 2
+grant_screen --ocr ocr- 3
 sleep 1
 xd mousemove 850 545 sleep .4 mousedown 1 sleep .15 mousemove 570 680 sleep .2 mousemove 190 841 sleep .2 mouseup 1
 sleep 2

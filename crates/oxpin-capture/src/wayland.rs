@@ -161,7 +161,16 @@ fn desktop(snapshot: bool) -> Result<CaptureFrame, CaptureError> {
     if buf.len() > 400_000_000 {
         return Err(CaptureError::Desktop("桌面图片超过支持尺寸".into()));
     }
-    png(&buf).map_err(CaptureError::Desktop)
+    let frame = png(&buf).map_err(CaptureError::Desktop)?;
+    if snapshot
+        && std::env::var("XDG_CURRENT_DESKTOP")
+            .unwrap_or_default()
+            .split(':')
+            .any(|d| d.eq_ignore_ascii_case("GNOME") || d.eq_ignore_ascii_case("KDE"))
+    {
+        oxpin_native::compositor::publish_portal(&frame.rgba, frame.width, frame.height);
+    }
+    Ok(frame)
 }
 
 pub(crate) fn capture(region: Option<Screen>) -> Result<(BgraFrame, Screen), CaptureError> {

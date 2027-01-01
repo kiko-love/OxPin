@@ -229,14 +229,75 @@ static AtspiAccessible *child_at(AtspiAccessible *node,int x,int y,gint64 until,
     }
     return NULL;
 }
-static int query_controls(unsigned long pid,int x,int y,int *rects,int capacity,AtspiCoordType coords) {
-    if(!pid || capacity<1 || pid==(unsigned long)getpid()) return 0;
+static bool prepare_atspi(void) {
     static bool ready=false;
     if(!ready){
         if(atspi_init()>1)return 0;
         atspi_set_timeout(45,90);
         ready=true;
     }
+    return true;
+}
+// Window-local AT-SPI geometry is available without a Wayland global
+// position. Enumerate it only on the picker worker, with bounded IPC.
+// Records are [parent index, x, y, width, height]. No text is requested.
+static void outline(AtspiAccessible *node,int parent,int depth,gint64 until,
+                    int *out,int limit,int *used) {
+    if(depth>16 || *used>=limit || g_get_monotonic_time()>=until)return;
+    AtspiStateSet *state=atspi_accessible_get_state_set(node);
+    if(state){
+        bool hidden=atspi_state_set_contains(state,ATSPI_STATE_ICONIFIED) ||
+            !atspi_state_set_contains(state,ATSPI_STATE_SHOWING);
+        g_object_unref(state);
+        if(hidden)return;
+    }
+    AtspiComponent *component=atspi_accessible_get_component_iface(node);
+    if(component){
+        AtspiRect *r=atspi_component_get_extents(component,ATSPI_COORD_TYPE_WINDOW,NULL);
+        g_object_unref(component);
+        if(r && r->width>0 && r->width<=32768 && r->height>0 && r->height<=32768 &&
+            r->x>=0 && r->x<=32768 && r->y>=0 && r->y<=32768) {
+            int *item=out+5*(*used);
+            item[0]=parent; item[1]=r->x; item[2]=r->y;
+            item[3]=r->width; item[4]=r->height;
+            parent=(*used)++;
+        }
+        g_free(r);
+    }
+    if(parent<0)return;
+    int n=atspi_accessible_get_child_count(node,NULL);
+    for(int i=0;i<n && i<48 && *used<limit && g_get_monotonic_time()<until;i++){
+        AtspiAccessible *child=atspi_accessible_get_child_at_index(node,i,NULL);
+        if(!child)continue;
+        if(child!=node)outline(child,parent,depth+1,until,out,limit,used);
+        g_object_unref(child);
+    }
+}
+int ox_portal_tree(int *out,int capacity) {
+    if(capacity<1 || !prepare_atspi())return 0;
+    gint64 until=g_get_monotonic_time()+150000;
+    AtspiAccessible *root=atspi_get_desktop(0);
+    if(!root)return 0;
+    int n=atspi_accessible_get_child_count(root,NULL),used=0;
+    for(int i=n-1;i>=0 && used<capacity && g_get_monotonic_time()<until;i--){
+        AtspiAccessible *app=atspi_accessible_get_child_at_index(root,i,NULL);
+        if(!app)continue;
+        if(atspi_accessible_get_process_id(app,NULL)!=(unsigned)getpid()){
+            int frames=atspi_accessible_get_child_count(app,NULL);
+            for(int j=frames-1;j>=0 && used<capacity && g_get_monotonic_time()<until;j--){
+                AtspiAccessible *node=atspi_accessible_get_child_at_index(app,j,NULL);
+                if(!node)continue;
+                outline(node,-1,0,MIN(until,g_get_monotonic_time()+45000),out,MIN(capacity,used+192),&used);
+                g_object_unref(node);
+            }
+        }
+        g_object_unref(app);
+    }
+    g_object_unref(root);
+    return used;
+}
+static int query_controls(unsigned long pid,int x,int y,int *rects,int capacity,AtspiCoordType coords) {
+    if(!pid || capacity<1 || pid==(unsigned long)getpid() || !prepare_atspi())return 0;
     gint64 until=g_get_monotonic_time()+95000;
     AtspiAccessible *root=atspi_get_desktop(0);
     if(!root)return 0;

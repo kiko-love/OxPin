@@ -2,6 +2,8 @@
 //! Cache geometry only. Translate AT-SPI window-local coordinates on the picker
 //! thread, without asking the client for global Wayland coordinates.
 use std::sync::RwLock;
+mod portal;
+pub use portal::publish_portal;
 
 unsafe extern "C" {
     fn ox_window_controls(pid: u32, x: i32, y: i32, rects: *mut i32, capacity: i32) -> i32;
@@ -15,6 +17,7 @@ pub struct Client {
 static WINDOWS: RwLock<Vec<Client>> = RwLock::new(Vec::new());
 
 pub fn publish(windows: Vec<Client>) {
+    portal::clear();
     if let Ok(mut clients) = WINDOWS.write() {
         *clients = windows;
     }
@@ -46,6 +49,9 @@ impl Client {
     }
 }
 pub fn pick(at: [i32; 2]) -> Option<([i32; 4], Vec<[i32; 4]>)> {
+    if let Some(hit) = portal::pick(at) {
+        return Some(hit);
+    }
     let (client, [x, y]) = WINDOWS
         .read()
         .ok()?
