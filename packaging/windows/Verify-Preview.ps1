@@ -9,7 +9,10 @@ $dir = Join-Path $env:RUNNER_TEMP 'desktop-lab'
 [void][IO.Directory]::CreateDirectory($dir)
 $hostPath = Join-Path $dir 'DesktopLab.exe'
 $wpf = "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\WPF"
-& "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:exe /main:PreviewLab "$PSScriptRoot/PreviewLab.cs" /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/reference:$wpf\UIAutomationClient.dll" "/reference:$wpf\UIAutomationTypes.dll" "/reference:$wpf\WindowsBase.dll" "/out:$hostPath" "$PWD\fixtures\scripts\lab\DesktopLab.cs" "$PWD\fixtures\scripts\lab\Scenes.cs" "$PWD\fixtures\scripts\lab\Quick.cs" "$PWD\fixtures\scripts\lab\Studio.cs"
+$entry=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'PreviewLab.cs')).ProviderPath
+$compiler=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -find 'MSBuild\**\Roslyn\csc.exe' | Select-Object -First 1
+if (!$compiler) { throw 'Missing Roslyn compiler' }
+& $compiler /utf8output /nologo /codepage:65001 /target:exe /main:PreviewLab $entry /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/reference:$wpf\UIAutomationClient.dll" "/reference:$wpf\UIAutomationTypes.dll" "/reference:$wpf\WindowsBase.dll" "/out:$hostPath" "$PWD\fixtures\scripts\lab\DesktopLab.cs" "$PWD\fixtures\scripts\lab\Scenes.cs" "$PWD\fixtures\scripts\lab\Quick.cs" "$PWD\fixtures\scripts\lab\Studio.cs"
 if ($LASTEXITCODE) { throw 'Lab build failed' }
 "UserInteractive=$([Environment]::UserInteractive) session=$((Get-Process -Id $PID).SessionId)"
 if (![Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) {throw 'Inactive desktop'}
