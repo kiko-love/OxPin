@@ -12,7 +12,7 @@
 
 [简体中文](README.md) · English
 
-[Get OxPin](#get-oxpin) · [Quick start](#quick-start) · [Selection assistant](#selection-assistant) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md)
+**[Windows x64 installer ↓](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe)** · [Portable ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) · [Quick start](#quick-start) · [Selection assistant](#selection-assistant) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md)
 
 </div>
 
@@ -20,21 +20,26 @@
 
 OxPin runs on Windows x64 with a Simplified Chinese interface. Capture, annotation, pins, OCR and table extraction work offline without an account. Translation and custom actions use a local or remote model of your choice.
 
-| Version | How to get it |
-| --- | --- |
-| **v0.5.0 · unreleased, on main** | The version pictured below. Sign in to GitHub, open the latest successful `main` run in [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain) and download `OxPin-windows-x64` under **Artifacts**. Extract it once to get the portable ZIP and checksum, or [build from source](#build-from-source). |
-| **v0.2.0 · public preview** | [Portable ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip.sha256) · [Release notes](https://github.com/kiko-love/OxPin/releases/tag/v0.2.0). Includes capture, pins, annotation and Chinese and English OCR. Scrolling capture and the selection assistant require the newer build. |
+**[v0.5.0 release notes](https://github.com/kiko-love/OxPin/releases/tag/v0.5.0)** · [All releases](https://github.com/kiko-love/OxPin/releases)
 
-Extract the entire portable ZIP. Keep the `models` folder next to `OxPin.exe`. Run the executable and right-click the tray icon to open settings or quit.
+| Edition | Download | Verify |
+| --- | --- | --- |
+| **Installer** · Start menu entry and optional desktop shortcut | [Setup.exe (24.3 MiB)](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe) | [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe.sha256) |
+| **Portable** · No installation needed | [ZIP (27.6 MiB)](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) | [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip.sha256) |
+
+Run Setup to install for your account. For the portable edition, extract the full ZIP and keep `models` next to `OxPin.exe`. Launch OxPin and press `F1` to capture. Right-click the tray icon for settings or to quit.
+
+Quit the running version before upgrading or switching editions. Both editions share your settings and history. Uninstalling keeps this data. See [Privacy](PRIVACY.md) for cleanup instructions.
 
 <details>
 <summary>Verify the download and troubleshoot startup</summary>
 
-The Windows binaries are unsigned. Run these commands in PowerShell in the directory containing the ZIP and checksum. Compare the SHA-256 values for the same filename.
+Both downloads are unsigned. Save your download and the `.sha256` file from the same row in one folder. Open PowerShell there. For the portable edition, replace the filename on the first line with `OxPin-0.5.0-windows-x64.zip`. A result of `True` means the checksum matches.
 
 ```powershell
-Get-FileHash .\OxPin-*-windows-x64.zip -Algorithm SHA256
-Get-Content .\OxPin-*-windows-x64.zip.sha256
+$file = '.\OxPin-0.5.0-windows-x64-setup.exe'
+$expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
+(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
 
 If Windows reports a missing `VCRUNTIME140.dll`, install the [Microsoft Visual C++ v14 runtime for x64](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170). If another app uses `F1`, OxPin tries alternatives such as `Ctrl+Alt+O`. Find the active shortcut in 设置 → 截图.

@@ -12,7 +12,7 @@
 
 简体中文 · [English](README.en.md)
 
-[获取 OxPin](#获取-oxpin) · [快速上手](#快速上手) · [选区助手](#选区助手) · [从源码运行](#从源码运行) · [隐私说明](PRIVACY.md)
+**[下载安装版 · Windows x64 ↓](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe)** · [便携版](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) · [快速上手](#快速上手) · [选区助手](#选区助手) · [从源码运行](#从源码运行) · [隐私说明](PRIVACY.md)
 
 </div>
 
@@ -20,21 +20,26 @@
 
 OxPin 面向 Windows x64，界面为简体中文。截图、标注、贴图、识字和表格提取都能离线使用，无需账号。翻译和智能动作可以接入自己的本地或远程模型。
 
-| 版本 | 获取方式 |
-| --- | --- |
-| **v0.5.0 · 主分支，尚未发布** | 本页展示的版本。登录 GitHub，打开 [Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml?query=branch%3Amain) 最近一次成功的 `main` 构建，在 **Artifacts** 下载 `OxPin-windows-x64`，解压一层得到便携包和校验文件。也可[从源码运行](#从源码运行)。 |
-| **v0.2.0 · 公开测试版** | [下载 Windows 便携包](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.2.0/OxPin-0.2.0-windows-x64.zip.sha256) · [版本说明](https://github.com/kiko-love/OxPin/releases/tag/v0.2.0)。包含截图、贴图、标注和中英文 OCR，尚无长截图与选区助手。 |
+**[v0.5.0 正式版](https://github.com/kiko-love/OxPin/releases/tag/v0.5.0)** · [历史版本](https://github.com/kiko-love/OxPin/releases)
 
-完整解压便携包，保留 `OxPin.exe` 旁的 `models` 文件夹。运行后右键托盘图标打开设置或退出。
+| 版本 | 下载 | 校验 |
+| --- | --- | --- |
+| **安装版** · 创建开始菜单快捷方式，可选桌面快捷方式 | [Setup.exe（24.3 MiB）](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe) | [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe.sha256) |
+| **便携版** · 适合免安装使用 | [ZIP（27.6 MiB）](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) | [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip.sha256) |
+
+运行安装程序，按向导完成当前用户安装。使用便携版时请完整解压，保留 `OxPin.exe` 旁的 `models` 文件夹。启动后按 `F1` 截图，右键托盘图标打开设置或退出。
+
+升级或切换版本前请先从托盘退出旧版。两种版本共用当前用户的设置和历史记录。卸载安装版会保留这些数据，清理方法见[隐私说明](PRIVACY.md)。
 
 <details>
 <summary>校验下载及处理启动问题</summary>
 
-当前便携包尚未进行 Windows 代码签名。在 ZIP 和对应校验文件所在目录打开 PowerShell，运行以下命令并核对同一文件的 SHA-256。
+安装版和便携版均未进行 Windows 代码签名。将下载文件与同一行的 `.sha256` 文件放在同一目录，在该目录打开 PowerShell。便携版请把第一行的文件名改为 `OxPin-0.5.0-windows-x64.zip`。运行结果为 `True` 表示文件校验通过。
 
 ```powershell
-Get-FileHash .\OxPin-*-windows-x64.zip -Algorithm SHA256
-Get-Content .\OxPin-*-windows-x64.zip.sha256
+$file = '.\OxPin-0.5.0-windows-x64-setup.exe'
+$expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
+(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
 
 如提示缺少 `VCRUNTIME140.dll`，请安装微软的 [Visual C++ v14 运行库（x64）](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)。若 `F1` 已被占用，OxPin 会尝试 `Ctrl+Alt+O` 等备用键。可从「设置 → 截图」查看或更换快捷键。
