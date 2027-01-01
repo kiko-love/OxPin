@@ -1,12 +1,14 @@
 # 变更记录
 
-## 0.6.0 · 未发布
+## [0.6.0](https://github.com/kiko-love/OxPin/releases/tag/v0.6.0) · 首个跨平台正式版 · 2027-01-01（UTC+8）
 
-- 新增 macOS 15+（Apple Silicon）与 Ubuntu 24.04（x86-64）支持，提供 DMG、DEB 和 Windows 当前用户安装包的预览构建。快捷键、系统权限及安装步骤见[使用说明](README.md#下载与安装)。
+- 新增 macOS 15+（Apple Silicon）与 Ubuntu 24.04（x86-64）支持，提供 DMG、DEB、Windows 当前用户安装包和便携 ZIP，每个文件都附有 SHA-256 校验值。快捷键、系统权限及安装步骤见[使用说明](README.md#下载与安装)。
 - macOS 支持在不同缩放倍率的扩展显示器间双向拖选，按触发屏幕的倍率导出。修复多屏快捷识字后其他屏幕仍显示截图窗口的问题。
 - Linux X11 支持跨屏拖选。GNOME 和 KDE Wayland 通过系统截图门户授权，依据 AT-SPI 和画面边界吸附原生控件。Sway 支持焦点输出和混合缩放。
 - macOS 使用 Vision 识字。Linux 安装包为带网格线的小表格按需加载 PP-OCRv5，可按行列粘贴识别结果，普通识字或缺少模型时使用 Tesseract。
 - 新增三端编译和混排表格回归检查，在隔离桌面验证控件、复制像素、快捷识字及安装流程。
+
+Windows 程序未进行代码签名。macOS 应用为临时签名，未使用 Developer ID 签名或进行 Apple 公证。首次启动可能被系统阻止。
 
 ## [0.5.0](https://github.com/kiko-love/OxPin/releases/tag/v0.5.0) · 首个正式版 · 2027-01-01（UTC+8）
 
