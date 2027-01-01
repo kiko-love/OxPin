@@ -20,7 +20,7 @@ foreach ($entry in $hashes.GetEnumerator()) {
     }
     $temp=Join-Path $Output ([guid]::NewGuid().ToString('N')+'.tmp')
     try {
-        curl.exe -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 240 --retry 2 --retry-all-errors -o $temp "$base/$($entry.Key)"
+        curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 240 --retry 2 --retry-all-errors -o $temp "$base/$($entry.Key)"
         if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $temp).Hash -ne $entry.Value) {throw "Could not verify $($entry.Key)"}
         [IO.File]::Move($temp,$target)
     } finally {

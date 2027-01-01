@@ -1,9 +1,9 @@
 //! 离线文字识别。只接受用户选区，不读取桌面，不上传图片。
 pub mod layout;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod mobile;
 mod spacing;
-#[cfg(any(test, windows))]
+#[cfg(any(test, windows, target_os = "linux"))]
 use image::{GrayImage, imageops};
 #[cfg(windows)]
 use windows::{
@@ -93,7 +93,7 @@ fn normalize_shortcuts(text: String) -> String {
     out
 }
 
-#[cfg(any(test, windows))]
+#[cfg(any(test, windows, target_os = "linux"))]
 fn grayscale(rgba: &[u8], width: u32, height: u32) -> Result<GrayImage, String> {
     if width == 0
         || height == 0

@@ -33,7 +33,14 @@ fn main() {
                     build.flag(flag);
                 }
             }
-            build.file("native/linux.c").compile("oxpin_host");
+            println!("cargo:rerun-if-env-changed=OXPIN_ORT_INCLUDE");
+            if let Some(path) = std::env::var_os("OXPIN_ORT_INCLUDE") {
+                build.include(path).define("OXPIN_ORT", None);
+            }
+            build
+                .file("native/reader.c")
+                .file("native/linux.c")
+                .compile("oxpin_host");
         }
         Ok("macos") => {
             for name in [

@@ -77,6 +77,12 @@ fn forms() {
             cells[4] >= 324,
             "at least 90% exact mixed cells including spaces"
         );
+        if std::env::var_os("OXPIN_PACKAGED_READER").is_some() {
+            assert!(
+                complete[4] >= 38,
+                "packaged reader must recognize at least 95% of whole tables"
+            );
+        }
         return;
     }
     assert!(complete[4] >= 38, "mixed table including all nine cells");

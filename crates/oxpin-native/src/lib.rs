@@ -6,6 +6,10 @@ use zeroize::Zeroizing;
 
 #[cfg(target_os = "linux")]
 pub mod compositor;
+#[cfg(target_os = "linux")]
+mod reader;
+#[cfg(target_os = "linux")]
+pub use reader::TableSession;
 
 type Word = unsafe extern "C" fn(*mut c_void, *const c_char, i32, i32, i32, i32);
 unsafe extern "C" {

@@ -4,6 +4,12 @@ name=OxPin-0.6.0-preview-linux-amd64
 pkg="$RUNNER_TEMP/deb"
 root="$pkg/usr"
 mkdir -p dist "$pkg/DEBIAN" "$root/bin" "$root/share/applications" "$root/share/icons/hicolor/256x256/apps" "$root/share/doc/oxpin"
+sdk="$RUNNER_TEMP/reader"
+install -Dm644 "$sdk/lib/libonnxruntime.so.1.32.0" "$root/lib/oxpin/libonnxruntime.so"
+install -d "$root/share/oxpin/models/ppocrv5"
+install -m644 "$sdk/model"/inference.* "$root/share/oxpin/models/ppocrv5/"
+install -m644 "$sdk/LICENSE" "$root/share/doc/oxpin/ONNX-LICENSE"
+install -m644 "$sdk/ThirdPartyNotices.txt" "$root/share/doc/oxpin/ONNX-ThirdPartyNotices.txt"
 install -m755 target/release/oxpin "$root/bin/oxpin"
 convert packaging/OxPin.png -resize 256x256 "$root/share/icons/hicolor/256x256/apps/oxpin.png"
 cat > "$root/share/applications/io.github.kiko_love.OxPin.desktop" <<'EOF'
@@ -56,11 +62,15 @@ dpkg-deb --root-owner-group --build "$pkg" "dist/$name.deb"
 if [[ "${LAB_RUNNER:-}" != github-hosted || "${GITHUB_REPOSITORY:-}" != kiko-love/OxPin ]]; then exit 2; fi
 sudo apt-get install --no-install-recommends -y "./dist/$name.deb"
 cmp /usr/bin/oxpin target/release/oxpin
+cmp "$sdk/lib/libonnxruntime.so.1.32.0" /usr/lib/oxpin/libonnxruntime.so
+for part in inference.yml inference.onnx; do cmp "$sdk/model/$part" "/usr/share/oxpin/models/ppocrv5/$part"; done
 ldd /usr/bin/oxpin | tee "$RUNNER_TEMP/linked"
 if grep -q 'not found' "$RUNNER_TEMP/linked"; then exit 3; fi
 dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash packaging/preview/x11-smoke.sh
 dbus-run-session -- bash packaging/preview/wayland-smoke.sh
 sudo apt-get remove -y oxpin
 test ! -f /usr/bin/oxpin
+test ! -f /usr/lib/oxpin/libonnxruntime.so
+test ! -f /usr/share/oxpin/models/ppocrv5/inference.onnx
 test ! -f /usr/share/applications/io.github.kiko_love.OxPin.desktop
 echo "Verified package installation and removal"

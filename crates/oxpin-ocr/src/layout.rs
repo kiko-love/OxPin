@@ -120,9 +120,6 @@ fn small_grid(rgba: &[u8], w: u32, h: u32) -> bool {
 
 #[cfg(target_os = "linux")]
 fn native_words(rgba: &[u8], w: u32, h: u32) -> Result<Vec<oxpin_native::LocatedText>, String> {
-    if !small_grid(rgba, w, h) {
-        return oxpin_native::recognize(rgba, w, h, false);
-    }
     // Tesseract can join a rule to a short CJK heading or drop punctuation
     // at screen resolution. Keep the original pixels and boxes for export.
     let src =
@@ -144,7 +141,14 @@ fn native_words(rgba: &[u8], w: u32, h: u32) -> Result<Vec<oxpin_native::Located
 #[cfg(unix)]
 pub fn locate(rgba: &[u8], w: u32, h: u32) -> Result<Vec<Block>, String> {
     #[cfg(target_os = "linux")]
-    let words = native_words(rgba, w, h)?;
+    let words = if small_grid(rgba, w, h) {
+        if let Some(blocks) = projection(&grayscale(rgba, w, h)?) {
+            return Ok(blocks);
+        }
+        native_words(rgba, w, h)?
+    } else {
+        oxpin_native::recognize(rgba, w, h, false)?
+    };
     #[cfg(not(target_os = "linux"))]
     let words = oxpin_native::recognize(rgba, w, h, false)?;
     let mut blocks = group(
@@ -231,7 +235,7 @@ fn group(mut words: Vec<Block>) -> Vec<Block> {
 
 // Suppress continuous rules and bars without losing labels sharing the same
 // scan line. Counting the total ink on a row also erases dense text.
-#[cfg(any(test, windows))]
+#[cfg(any(test, windows, target_os = "linux"))]
 fn clear_rules(line: &mut [u8], background: u8) {
     let min = (line.len() / 5).max(40);
     let mut start = 0;
@@ -247,7 +251,7 @@ fn clear_rules(line: &mut [u8], background: u8) {
 
 // Projection for clean forms and tabular screenshots, including mixed-script
 // systems with no matching OCR pack. Suppress full-width/height rules first.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(super) fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
     let (w, h) = gray.dimensions();
     if w < 12 || h < 10 || w > 5000 || h > 5000 {
@@ -321,6 +325,9 @@ pub(super) fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
         let im = imageops::crop_imm(&data, a.x, a.y, a.w, a.h).to_image();
         if let Some(text) = mobile::recognize(&im).filter(|t| !t.trim().is_empty()) {
             result.push(Block { area, text });
+        } else if cfg!(target_os = "linux") {
+            // Never lose an uncertain cell when the system reader can try the page.
+            return None;
         }
     }
     (!result.is_empty()).then_some(result)

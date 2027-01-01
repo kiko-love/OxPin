@@ -46,6 +46,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends cmake clang libx11-dev libxrandr-dev libatspi2.0-dev libportal-dev at-spi2-core sway swaybg grim slurp xdg-desktop-portal-gtk wl-clipboard wtype jq pipewire-bin xdg-desktop-portal xdg-desktop-portal-wlr dbus-x11 gir1.2-gtk-3.0 python3-gi libx11-xcb-dev libxtst-dev libxext-dev libxfixes-dev libxkbcommon-x11-dev libxkbcommon-dev libxcb1-dev libfontconfig-dev libssl-dev libasound2-dev libwayland-dev libvulkan-dev mesa-vulkan-drivers libpangocairo-1.0-0 libpango1.0-dev libsecret-1-dev libsecret-tools libtesseract-dev x11-xserver-utils tesseract-ocr-eng tesseract-ocr-chi-sim fonts-noto-cjk fonts-dejavu-core xvfb xauth xdotool openbox xclip imagemagick
+      - name: Verify Linux recognition SDK and model
+        if: runner.os == 'Linux'
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: bash packaging/preview/linux-reader.sh
       - name: Inspect compiler
         run: rustc -Vv
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -76,11 +81,24 @@ jobs:
         with:
           name: synthetic-forms
           path: target/form-corpus
+      - name: Exercise Linux fallback with no model, then stage the offline reader
+        if: runner.os == 'Linux'
+        env:
+          OXPIN_MIXED_ONLY: '1'
+          OMP_THREAD_LIMIT: '2'
+        run: |
+          for corpus in columns inline; do
+            OXPIN_FORMS="$GITHUB_WORKSPACE/target/form-corpus/$corpus" cargo test --locked -p oxpin-output --test forms -- --ignored --exact forms --nocapture
+          done
+          sudo install -Dm644 "$RUNNER_TEMP/reader/lib/libonnxruntime.so.1.32.0" /usr/lib/oxpin/libonnxruntime.so
+          sudo install -d /usr/share/oxpin/models/ppocrv5
+          sudo install -m644 "$RUNNER_TEMP/reader/model"/inference.* /usr/share/oxpin/models/ppocrv5/
       - name: Measure text, cell positions and whole-table accuracy
         env:
           OXPIN_MIXED_ONLY: '1'
           OMP_THREAD_LIMIT: '2'
         run: |
+          export OXPIN_PACKAGED_READER=1
           for corpus in columns inline; do
             echo "Table corpus $corpus"
             export OXPIN_FORMS="$GITHUB_WORKSPACE/target/form-corpus/$corpus"
