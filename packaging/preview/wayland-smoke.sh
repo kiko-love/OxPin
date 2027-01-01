@@ -11,6 +11,7 @@ export OXPIN_METRICS=1 RUST_BACKTRACE=1
 cat >"$XDG_RUNTIME_DIR/config" <<'EOF'
 xwayland disable
 default_border none
+for_window [title="^Harbor"] floating enable, resize set 704 422
 focus_follows_mouse no
 output HEADLESS-1 mode 1280x720 pos 0 0 bg #263459 solid_color
 output HEADLESS-2 mode 1440x900 pos 1280 0 bg #388476 solid_color
@@ -48,8 +49,11 @@ fixture=$!
 sleep 2
 kill -0 "$fixture"
 read -r x y w h <"$RUNNER_TEMP/button-rect"
+read -r tx ty tw th <"$RUNNER_TEMP/label-rect"
+read -r left top < <(swaymsg -t get_tree -r |jq -r --argjson p "$fixture" '.. | objects | select(.pid?==$p) | "\(.rect.x-1280) \(.rect.y)"')
+x=$((x+left)); y=$((y+top)); tx=$((tx+left)); ty=$((ty+top))
 echo "Wayland GTK button $x $y $w $h"
-seat set 1370 124
+seat set 1648 295
 sleep .3
 grim -o HEADLESS-2 "$RUNNER_TEMP/wl-original.png"
 wtype -k F1
@@ -60,12 +64,12 @@ done
 sleep .3
 swaymsg -t get_seats -r |jq -c '.[]|{name,capabilities}'
 swaymsg -t get_tree -r | jq -c '..|objects|select(.pid?)|{name,rect,focused}'
-seat set 1370 124
+seat set 1648 295
 seat press button1
 sleep .1
-seat set 1560 280
+seat set 1850 415
 sleep .15
-seat set 1790 404
+seat set 2068 575
 sleep .1
 seat release button1
 sleep 1
@@ -75,7 +79,7 @@ sleep 1
 timeout 6s wl-paste --type image/png >"$RUNNER_TEMP/wl-copy.png"
 identify "$RUNNER_TEMP/wl-copy.png"
 test "$(identify -format '%wx%h' "$RUNNER_TEMP/wl-copy.png")" = '421x281'
-convert "$RUNNER_TEMP/wl-original.png" -crop 421x281+90+124 +repage -alpha off -depth 8 "RGB:$RUNNER_TEMP/wl-source.rgb"
+convert "$RUNNER_TEMP/wl-original.png" -crop 421x281+368+295 +repage -alpha off -depth 8 "RGB:$RUNNER_TEMP/wl-source.rgb"
 convert "$RUNNER_TEMP/wl-copy.png" -alpha off -depth 8 "RGB:$RUNNER_TEMP/wl-clip.rgb"
 cmp "$RUNNER_TEMP/wl-source.rgb" "$RUNNER_TEMP/wl-clip.rgb"
 grep -q 'w: 1440, h: 900' "$RUNNER_TEMP/wayland.log"
@@ -96,4 +100,55 @@ timeout 6s wl-paste --type image/png >"$RUNNER_TEMP/wl-button.png"
 identify "$RUNNER_TEMP/wl-button.png"
 test "$(identify -format '%wx%h' "$RUNNER_TEMP/wl-button.png")" = "${w}x${h}"
 echo "Wayland GTK button passed"
+seat set $((1280+tx-5)) $((ty-4))
+wtype -M ctrl -M alt -k r -m alt -m ctrl
+sleep 1
+seat press button1
+sleep .1
+seat set $((1280+tx+200)) $((ty+15))
+sleep .15
+seat set $((1280+tx+tw)) $((ty+th+3))
+sleep .1
+seat release button1
+for _ in {1..18}; do
+    sleep .4
+    if timeout 2s wl-paste --type text 2>/dev/null |grep -q 285; then
+        echo "Wayland shortcut OCR passed"
+        break
+    fi
+done
+timeout 3s wl-paste --type text |grep -q 285
 kill "$fixture"
+
+# Switch to an output with the same logical size but twice the pixel density.
+swaymsg output HEADLESS-1 mode 2560x1440 scale 2
+swaymsg focus output HEADLESS-1
+seat set 90 124
+sleep 1
+swaymsg -t get_outputs -r |jq -c '.[] | {name,rect,focused,scale}'
+grim -o HEADLESS-1 -s 2 "$RUNNER_TEMP/hidpi-source.png"
+wtype -k F1
+sleep 1.5
+seat set 90 124
+seat press button1
+sleep .1
+seat set 285 290
+sleep .15
+seat set 510 404
+sleep .1
+seat release button1
+sleep .6
+grim -o HEADLESS-1 -s 2 dist/wayland-hidpi.png
+wtype -M ctrl -k c -m ctrl
+sleep .8
+timeout 6s wl-paste --type image/png >"$RUNNER_TEMP/hidpi-copy.png"
+identify "$RUNNER_TEMP/hidpi-copy.png"
+test "$(identify -format '%wx%h' "$RUNNER_TEMP/hidpi-copy.png")" = '841x561'
+convert "$RUNNER_TEMP/hidpi-source.png" -crop 841x561+180+248 +repage -alpha off -depth 8 "RGB:$RUNNER_TEMP/h-source.rgb"
+convert "$RUNNER_TEMP/hidpi-copy.png" -alpha off -depth 8 "RGB:$RUNNER_TEMP/h-clip.rgb"
+cmp "$RUNNER_TEMP/h-source.rgb" "$RUNNER_TEMP/h-clip.rgb"
+echo "Wayland mixed-DPI pixel comparison passed"
+oxpin --pin
+sleep 1
+swaymsg -t get_tree -r |jq -e '..|objects|select(.name?=="OxPin · 贴图")|.rect'
+grim -o HEADLESS-1 dist/wayland-pin.png

@@ -29,11 +29,12 @@ def label(box,text,style):
     item=Gtk.Label(label=text,xalign=0)
     item.set_name(style)
     box.pack_start(item,False,False,0)
+    return item
 label(page,"Reports   /   Operations   /   Weekly report","hint")
 card=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=15)
 card.set_name("card")
 page.pack_start(card,True,True,0)
-label(card,"Weekly shipments","title")
+title=label(card,"Weekly shipments   /   Flight 285","title")
 label(card,"January 2027     •     48 deliveries     •     CSV","hint")
 entry=Gtk.Entry()
 entry.set_text("North depot   /   Flight 285")
@@ -45,12 +46,16 @@ button.set_size_request(184,48)
 actions.pack_end(button,False,False,0)
 label(actions,"Ready to download","hint")
 window.show_all()
+window.set_focus(None)
 def position():
     x,y=button.translate_coordinates(window,0,0)
     _,a,b=window.get_window().get_origin()
     size=button.get_allocation()
     pathlib.Path(os.environ["RUNNER_TEMP"],"button-rect").write_text(
         f"{a+x} {b+y} {size.width} {size.height}\n")
+    x,y=title.translate_coordinates(window,0,0)
+    pathlib.Path(os.environ["RUNNER_TEMP"],"label-rect").write_text(
+        f"{a+x} {b+y} {title.get_allocated_width()} {title.get_allocated_height()}\n")
     return False
 GLib.timeout_add(500,position)
 Gtk.main()

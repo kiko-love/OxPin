@@ -68,7 +68,8 @@ bool ox_capture(int x,int y,int w,int h,uint8_t *out){
         const int width=bounds[2],height=bounds[3];
         __block id snapshot=nil;
         dispatch_semaphore_t done=dispatch_semaphore_create(0);
-        [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES
+        void (^fallback)(void)=^{
+          [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES
             completionHandler:^(SCShareableContent *content,NSError *failure){
                 SCDisplay *screen=nil;
                 for(SCDisplay *candidate in content.displays){
@@ -84,6 +85,19 @@ bool ox_capture(int x,int y,int w,int h,uint8_t *out){
                         dispatch_semaphore_signal(done);
                     }];
             }];
+        };
+        // The rect API needs no window enumeration. Older systems and mixed
+        // Retina layouts that produce a different raster use the display filter.
+        if (@available(macOS 15.2, *)) {
+            [SCScreenshotManager captureImageInRect:CGDisplayBounds(displayID)
+                completionHandler:^(CGImageRef image,NSError *error){
+                    if(error || !image || CGImageGetWidth(image)!=width || CGImageGetHeight(image)!=height){
+                        fallback(); return;
+                    }
+                    snapshot=(__bridge id)image;
+                    dispatch_semaphore_signal(done);
+                }];
+        } else {fallback();}
         if(dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC)))return false;
         CGImageRef image=(__bridge CGImageRef)snapshot;
         if(!image)return false;

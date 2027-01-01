@@ -43,13 +43,17 @@ fn query(program: &str, args: &[&str], limit: u64) -> Option<Vec<u8>> {
     let ok = child.wait().ok()?.success();
     (ok && read.is_ok() && data.len() as u64 <= limit).then_some(data)
 }
-fn focused(outputs: &[u8]) -> Option<String> {
+fn focused(outputs: &[u8]) -> Option<(String, String)> {
     let list: serde_json::Value = serde_json::from_slice(outputs).ok()?;
     let current = list
         .as_array()?
         .iter()
         .find(|v| v["focused"] == true && v["active"] == true)?;
-    current["name"].as_str().map(str::to_owned)
+    let scale = current["scale"].as_f64().unwrap_or(1.0);
+    if !(0.25..=8.0).contains(&scale) {
+        return None;
+    }
+    Some((current["name"].as_str()?.to_owned(), scale.to_string()))
 }
 // Read this once before the overlay covers the current workspace. Keep only
 // the client PID and geometry. No titles or accessibility text are retained.
@@ -129,11 +133,12 @@ fn desktop(snapshot: bool) -> Result<CaptureFrame, String> {
     if std::env::var_os("SWAYSOCK").is_some() {
         // Sway focuses the output that receives the launch shortcut. Capture
         // that output alone at native resolution, even on a mixed-scale desk.
-        if let Some(output) = query("/usr/bin/swaymsg", &["-r", "-t", "get_outputs"], 1_000_000)
-            .and_then(|data| focused(&data))
+        if let Some((output, scale)) =
+            query("/usr/bin/swaymsg", &["-r", "-t", "get_outputs"], 1_000_000)
+                .and_then(|data| focused(&data))
             && let Some(data) = query(
                 "/usr/bin/grim",
-                &["-l", "0", "-o", &output, "-"],
+                &["-l", "0", "-o", &output, "-s", &scale, "-"],
                 400_000_000,
             )
         {
@@ -244,8 +249,8 @@ mod tests {
     }
     #[test]
     fn selects_only_active_focused_output() {
-        let list=br#"[{"name":"DP-1","focused":true,"active":false},{"name":"DP-2","active":true,"focused":true}]"#;
-        assert_eq!(focused(list).as_deref(), Some("DP-2"));
+        let list=br#"[{"name":"DP-1","focused":true,"active":false},{"name":"DP-2","scale":1.25,"active":true,"focused":true}]"#;
+        assert_eq!(focused(list), Some(("DP-2".to_owned(), "1.25".to_owned())));
         assert_eq!(focused(b"[]"), None);
         assert!(png(b"invalid").is_err());
     }

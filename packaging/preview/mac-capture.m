@@ -130,7 +130,24 @@ static int control(const char **argv) {
         if (!png)continue;
         NSBitmapImageRep *image=[NSBitmapImageRep imageRepWithData:png];
         printf("AppKit click clipboard: %ld x %ld\n",(long)image.pixelsWide,(long)image.pixelsHigh);
-        return image.pixelsWide==w && image.pixelsHigh==h ? 0:12;
+        if(image.pixelsWide!=w || image.pixelsHigh!=h)return 12;
+        before=board.changeCount;
+        mouse(kCGEventMouseMoved,x-350,y-78);
+        key(17,kCGEventFlagMaskControl|kCGEventFlagMaskAlternate);
+        sleep(1);
+        mouse(kCGEventLeftMouseDown,x-350,y-78);
+        mouse(kCGEventLeftMouseDragged,x-220,y-60);
+        mouse(kCGEventLeftMouseDragged,x-98,y-41);
+        mouse(kCGEventLeftMouseUp,x-98,y-41);
+        for(int j=0;j<80;j++){
+            usleep(100000);
+            if(board.changeCount==before)continue;
+            NSString *text=[board stringForType:NSPasteboardTypeString];
+            if([text containsString:@"285"]){
+                puts("Vision shortcut recognized Flight number 285");return 0;
+            }
+        }
+        return 16;
     }
     return 13;
 }
