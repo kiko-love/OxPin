@@ -114,10 +114,16 @@ grant_screen(){
     else
         # Plasma 5.27 can include its own dialog. Move it clear of the
         # report (left for the table, right for the boarding pass).
-        local l b target=22
-        if [[ $1 == --ocr ]]; then target=810; fi
+        local l b target=22 title=230
+        if [[ $1 == --ocr ]]; then
+            target=810
+        elif [[ -z $2 ]]; then
+            # A left-aligned dialog still obscures the start of a wide
+            # label. Keep its shadow below the header during this capture.
+            title=502
+        fi
         read -r l b < <(/usr/bin/python3 packaging/wayland/locate-dialog.py "dist/$DESKTOP-${2}chooser.png")
-        xd mousemove $((l+372)) $((b-261)) sleep .3 mousedown 1 sleep .2 mousemove $((372+(l+target)/2)) 280 sleep .3 mousemove $((372+target)) 230 sleep .3 mouseup 1
+        xd mousemove $((l+372)) $((b-261)) sleep .3 mousedown 1 sleep .2 mousemove $((372+(l+target)/2)) 280 sleep .3 mousemove $((372+target)) "$title" sleep .3 mouseup 1
         sleep .5
         shot "$2moved"
         read -r l b < <(/usr/bin/python3 packaging/wayland/locate-dialog.py "dist/$DESKTOP-${2}moved.png")
@@ -162,7 +168,11 @@ compare_crop(){
     cmp "$RUNNER_TEMP/source.rgb" "$RUNNER_TEMP/clip.rgb"
 }
 compare_crop "${tw}x${th}+$tx+$ty" "dist/$DESKTOP-label-copy.png"
-echo "$DESKTOP native controls matched button and transparent label, label RGB identical"
+# Comparing against the authorized image alone cannot detect a permission
+# dialog that was already covering part of the label when it was captured.
+convert "dist/$DESKTOP-source.png" -crop "${tw}x${th}+$tx+$ty" +repage -alpha off -depth 8 "RGB:$RUNNER_TEMP/clean.rgb"
+cmp "$RUNNER_TEMP/clean.rgb" "$RUNNER_TEMP/clip.rgb"
+echo "$DESKTOP native controls matched button and transparent label, label RGB identical before and after authorization"
 grant_screen --capture drag- 2
 sleep 2
 xd mousemove 695 410 sleep .5
