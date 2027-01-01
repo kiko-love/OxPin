@@ -120,7 +120,8 @@ grant_screen(){
         elif [[ -z $2 ]]; then
             # A left-aligned dialog still obscures the start of a wide
             # label. Keep its shadow below the header during this capture.
-            title=502
+            # Breeze casts a faint 44 px shadow even above its title bar.
+            title=527
         fi
         read -r l b < <(/usr/bin/python3 packaging/wayland/locate-dialog.py "dist/$DESKTOP-${2}chooser.png")
         xd mousemove $((l+372)) $((b-261)) sleep .3 mousedown 1 sleep .2 mousemove $((372+(l+target)/2)) 280 sleep .3 mousemove $((372+target)) "$title" sleep .3 mouseup 1
