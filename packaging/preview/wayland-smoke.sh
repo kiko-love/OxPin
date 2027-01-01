@@ -27,6 +27,15 @@ kill -0 "$wm"
 export SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -name 'sway-ipc*sock' |head -1)
 export WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -type s -name 'wayland-*' -printf '%f' |head -1)
 swaymsg -t get_outputs -r |jq -c '.[] | {name,rect,focused}'
+proto=$(find "$HOME/.cargo/registry/src" -path '*/wayland-protocols-wlr-*/wlr-protocols/unstable/wlr-virtual-pointer-unstable-v1.xml' -print -quit)
+wayland-scanner client-header "$proto" "$RUNNER_TEMP/pointer.h"
+wayland-scanner private-code "$proto" "$RUNNER_TEMP/pointer.c"
+cc -I"$RUNNER_TEMP" packaging/preview/wayland-pointer.c "$RUNNER_TEMP/pointer.c" -lwayland-client -o "$RUNNER_TEMP/seat"
+exec 3> >("$RUNNER_TEMP/seat")
+seat(){ echo "$*" >&3; }
+wtype -s 100000 &
+sleep .4
+seat set 100 126
 swaymsg focus output HEADLESS-1 >/dev/null
 oxpin --settings >"$RUNNER_TEMP/wayland.log" 2>&1 &
 app=$!
@@ -34,7 +43,12 @@ sleep 4
 kill -0 "$app"
 grim -o HEADLESS-1 dist/wayland-settings.png
 swaymsg focus output HEADLESS-2 >/dev/null
-seat(){ swaymsg seat seat0 cursor "$@" >/dev/null; }
+GDK_BACKEND=wayland /usr/bin/python3 packaging/preview/controls.py >"$RUNNER_TEMP/wayland-gtk.log" 2>&1 &
+fixture=$!
+sleep 2
+kill -0 "$fixture"
+read -r x y w h <"$RUNNER_TEMP/button-rect"
+echo "Wayland GTK button $x $y $w $h"
 seat set 1370 124
 sleep .3
 grim -o HEADLESS-2 "$RUNNER_TEMP/wl-original.png"
@@ -66,3 +80,20 @@ convert "$RUNNER_TEMP/wl-copy.png" -alpha off -depth 8 "RGB:$RUNNER_TEMP/wl-clip
 cmp "$RUNNER_TEMP/wl-source.rgb" "$RUNNER_TEMP/wl-clip.rgb"
 grep -q 'w: 1440, h: 900' "$RUNNER_TEMP/wayland.log"
 echo "Wayland second-output pixel comparison passed"
+seat set $((1280+x+w/2)) $((y+h/2))
+wtype -k F1
+sleep 1
+seat set $((1280+x+w/2+3)) $((y+h/2))
+sleep .5
+grim -o HEADLESS-2 dist/wayland-controls.png
+seat press button1
+sleep .1
+seat release button1
+sleep .4
+wtype -M ctrl -k c -m ctrl
+sleep .6
+timeout 6s wl-paste --type image/png >"$RUNNER_TEMP/wl-button.png"
+identify "$RUNNER_TEMP/wl-button.png"
+test "$(identify -format '%wx%h' "$RUNNER_TEMP/wl-button.png")" = "${w}x${h}"
+echo "Wayland GTK button passed"
+kill "$fixture"

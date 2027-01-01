@@ -8,7 +8,10 @@ from gi.repository import Gtk, GLib, Gdk
 
 window = Gtk.Window(title="Harbor • Weekly report")
 window.set_default_size(640, 376)
-window.move(320, 158)
+if os.environ.get("GDK_BACKEND") == "wayland":
+    window.set_decorated(False)
+else:
+    window.move(320, 158)
 css = Gtk.CssProvider()
 css.load_from_data(b"""
 window {background:#f2f6fa;color:#192d44;font:15px Sans;}
