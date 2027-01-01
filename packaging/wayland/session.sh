@@ -114,16 +114,18 @@ grant_screen(){
     else
         # Plasma 5.27 can include its own dialog. Move it clear of the
         # report (left for the table, right for the boarding pass).
-        local dx=-396
-        if [[ $1 == --ocr ]]; then dx=396; fi
-        xd mousemove 790 330 sleep .3 mousedown 1 sleep .2 mousemove $((790+dx/2)) 280 sleep .3 mousemove $((790+dx)) 230 sleep .3 mouseup 1
+        local l b target=22
+        if [[ $1 == --ocr ]]; then target=810; fi
+        read -r l b < <(/usr/bin/python3 packaging/wayland/locate-dialog.py "dist/$DESKTOP-${2}chooser.png")
+        xd mousemove $((l+372)) $((b-261)) sleep .3 mousedown 1 sleep .2 mousemove $((372+(l+target)/2)) 280 sleep .3 mousemove $((372+target)) 230 sleep .3 mouseup 1
         sleep .5
         shot "$2moved"
-        xd mousemove $((742+dx)) 448 click 1 sleep .3 mousemove $((971+dx)) 578 click 1
+        read -r l b < <(/usr/bin/python3 packaging/wayland/locate-dialog.py "dist/$DESKTOP-${2}moved.png")
+        xd mousemove $((l+324)) $((b-43)) click 1 sleep .3 mousemove $((l+553)) $((b+87)) click 1
     fi
     sleep 3
     shot "$2response"
-    if [[ $DESKTOP == KDE ]]; then xd mousemove $((797+dx)) 579 click 1; sleep 2; fi
+    if [[ $DESKTOP == KDE ]]; then xd mousemove $((l+379)) $((b+88)) click 1; sleep 2; fi
     for _ in {1..40}; do
         if [[ $(grep -c 'capture=' "$log/oxpin") == "$3" ]]; then return; fi
         sleep .2
@@ -132,7 +134,7 @@ grant_screen(){
 }
 grant_screen --capture '' 1
 sleep 2
-xd mousemove 646 410 sleep .5
+xd mousemove 695 410 sleep .5
 # Mutter can keep a fractional enter point until the first grabbed motion.
 # Anchor the drag to the actual Wayland event instead of an outer X warp.
 read -r x y < <(python3 - "$log/oxpin" <<'PY'
@@ -171,7 +173,7 @@ sleep 2
 shot document
 grant_screen --ocr ocr- 2
 sleep 1
-xd mousemove 1050 545 sleep .4 mousedown 1 sleep .15 mousemove 570 680 sleep .2 mousemove 190 841 sleep .2 mouseup 1
+xd mousemove 850 545 sleep .4 mousedown 1 sleep .15 mousemove 570 680 sleep .2 mousemove 190 841 sleep .2 mouseup 1
 sleep 2
 for _ in {1..8}; do
     if timeout 3s wl-paste --type text 2>/dev/null |grep -q 285; then
