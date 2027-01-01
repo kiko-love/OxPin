@@ -121,14 +121,14 @@ fn small_grid(rgba: &[u8], w: u32, h: u32) -> bool {
 #[cfg(target_os = "linux")]
 fn native_words(rgba: &[u8], w: u32, h: u32) -> Result<Vec<oxpin_native::LocatedText>, String> {
     if !small_grid(rgba, w, h) {
-        return oxpin_native::recognize(rgba, w, h);
+        return oxpin_native::recognize(rgba, w, h, false);
     }
     // Tesseract can join a rule to a short CJK heading or drop punctuation
     // at screen resolution. Keep the original pixels and boxes for export.
     let src =
         image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(w, h, rgba).ok_or("无效的选区图像")?;
     let scaled = image::imageops::resize(&src, w * 2, h * 2, image::imageops::FilterType::Triangle);
-    let mut words = oxpin_native::recognize(scaled.as_raw(), w * 2, h * 2)?;
+    let mut words = oxpin_native::recognize(scaled.as_raw(), w * 2, h * 2, true)?;
     for word in &mut words {
         let [x, y, w, h] = word.rect;
         word.rect = [
@@ -146,7 +146,7 @@ pub fn locate(rgba: &[u8], w: u32, h: u32) -> Result<Vec<Block>, String> {
     #[cfg(target_os = "linux")]
     let words = native_words(rgba, w, h)?;
     #[cfg(not(target_os = "linux"))]
-    let words = oxpin_native::recognize(rgba, w, h)?;
+    let words = oxpin_native::recognize(rgba, w, h, false)?;
     let mut blocks = group(
         words
             .into_iter()

@@ -279,7 +279,7 @@ bool ox_mask(const char *text,int size,int weight,uint8_t **out,int *w,int *h){
         return true;
     }
 }
-bool ox_ocr(const uint8_t *rgba,int w,int h,Word callback,void *ctx){
+bool ox_ocr(const uint8_t *rgba,int w,int h,bool table,Word callback,void *ctx){
     @autoreleasepool {
         CGDataProviderRef provider=CGDataProviderCreateWithData(NULL,rgba,w*h*4,NULL);
         CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);

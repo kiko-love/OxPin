@@ -35,7 +35,14 @@ unsafe extern "C" {
         w: *mut i32,
         h: *mut i32,
     ) -> bool;
-    fn ox_ocr(rgba: *const u8, width: i32, height: i32, word: Word, ctx: *mut c_void) -> bool;
+    fn ox_ocr(
+        rgba: *const u8,
+        width: i32,
+        height: i32,
+        table: bool,
+        word: Word,
+        ctx: *mut c_void,
+    ) -> bool;
     fn ox_secret(id: *const c_char, value: *const c_char, out: *mut u8, capacity: i32) -> i32;
     fn ox_foreground(name: *mut c_char, capacity: i32) -> bool;
     fn free(data: *mut c_void);
@@ -155,7 +162,7 @@ pub struct LocatedText {
     pub rect: [u32; 4],
     pub text: String,
 }
-pub fn recognize(rgba: &[u8], w: u32, h: u32) -> Result<Vec<LocatedText>, String> {
+pub fn recognize(rgba: &[u8], w: u32, h: u32, table: bool) -> Result<Vec<LocatedText>, String> {
     if bytes(w as i32, h as i32) != Some(rgba.len()) || rgba.len() > 96_000_000 {
         return Err("请缩小识别区域至 2400 万像素内".into());
     }
@@ -179,6 +186,7 @@ pub fn recognize(rgba: &[u8], w: u32, h: u32) -> Result<Vec<LocatedText>, String
             rgba.as_ptr(),
             w as i32,
             h as i32,
+            table,
             add,
             (&mut rows as *mut Vec<_>).cast(),
         )
@@ -246,7 +254,7 @@ mod tests {
             let i = ((y * w + x) * 4) as usize;
             frame[i..i + 3].fill(255 - alpha);
         }
-        let words = recognize(&frame, w, h).expect("native OCR engine");
+        let words = recognize(&frame, w, h, false).expect("native OCR engine");
         assert!(words.iter().any(|word| word.text.contains("285")));
         assert!(
             words
@@ -256,7 +264,7 @@ mod tests {
     }
     #[test]
     fn rejects_bad_pixel_sizes_before_native_calls() {
-        assert!(recognize(&[0; 4], 10, 12).is_err());
+        assert!(recognize(&[0; 4], 10, 12, false).is_err());
         assert!(capture([0, 0, i32::MAX, i32::MAX]).is_none());
     }
 }

@@ -25,6 +25,6 @@ void ox_show(Id id, bool visible);
 void ox_place(Id id, const int *rect, bool overlay);
 void ox_style(Id id, uint8_t alpha, bool pass);
 bool ox_mask(const char *text, int size, int weight, uint8_t **out, int *w, int *h);
-bool ox_ocr(const uint8_t *rgba, int width, int height, Word callback, void *context);
+bool ox_ocr(const uint8_t *rgba, int width, int height, bool table, Word callback, void *context);
 int ox_secret(const char *id, const char *value, uint8_t *out, int capacity);
 bool ox_foreground(char *name, int capacity);

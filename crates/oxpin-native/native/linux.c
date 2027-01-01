@@ -326,9 +326,11 @@ bool ox_mask(const char *text,int size,int weight,uint8_t **out,int *w,int *h){
     pango_font_description_free(font);g_object_unref(layout);g_object_unref(ctx);
     return ok;
 }
-bool ox_ocr(const uint8_t *rgba,int w,int h,Word callback,void *ctx){
+bool ox_ocr(const uint8_t *rgba,int w,int h,bool table,Word callback,void *ctx){
     TessBaseAPI *api=TessBaseAPICreate();if(!api)return false;
-    bool ok=TessBaseAPIInit3(api,NULL,"eng+chi_sim")==0;
+    // Short Chinese headers next to Latin codes can look like English
+    // fragments. Prefer the Chinese model for ruled grids only.
+    bool ok=TessBaseAPIInit3(api,NULL,table?"chi_sim+eng":"eng+chi_sim")==0;
     if(ok){
         TessBaseAPISetPageSegMode(api,h<80?PSM_SINGLE_LINE:PSM_AUTO);
         TessBaseAPISetImage(api,rgba,w,h,4,w*4); TessBaseAPISetSourceResolution(api,144);
