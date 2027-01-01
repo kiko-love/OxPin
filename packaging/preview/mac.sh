@@ -66,12 +66,23 @@ clang -fobjc-arc -fblocks -Icrates/oxpin-native/native packaging/preview/mac-cap
     crates/oxpin-native/native/mac.m -framework AppKit -framework ApplicationServices -framework CoreGraphics \
     -framework ScreenCaptureKit -framework Vision -framework Security -o "$RUNNER_TEMP/oxpin-probe"
 "$RUNNER_TEMP/oxpin-probe" "$pid"
-clang -fobjc-arc packaging/preview/mac-controls.m -framework AppKit -framework QuartzCore -o "$RUNNER_TEMP/harbor"
+clang -fobjc-arc packaging/preview/mac-controls.m packaging/preview/mac-display.m -framework CoreGraphics -framework AppKit -framework QuartzCore -o "$RUNNER_TEMP/harbor"
 "$RUNNER_TEMP/harbor" > "$RUNNER_TEMP/button-rect" &
 fixture=$!
 sleep 2
 read -r x y w h < "$RUNNER_TEMP/button-rect"
 "$RUNNER_TEMP/oxpin-probe" "$pid" "$x" "$y" "$w" "$h"
 kill "$fixture"
+# Hot-plug after prewarming OxPin, then remove the display and use F1 again.
+"$RUNNER_TEMP/harbor" --retina > "$RUNNER_TEMP/second-rect" &
+second=$!
+sleep 6
+kill -0 "$second"
+cat "$RUNNER_TEMP/second-rect"
+"$RUNNER_TEMP/oxpin-probe" "$pid" --retina
+kill "$second"
+sleep 3
+"$RUNNER_TEMP/oxpin-probe" "$pid"
+test -s dist/macos-retina.png
 kill -0 "$pid"
 echo 'Installed app bundle launched'

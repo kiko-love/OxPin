@@ -21,20 +21,37 @@ static void mouse(CGEventType type, int x, int y) {
     CFRelease(e);
     usleep(150000);
 }
-static int selection(pid_t pid) {
+static int selection(pid_t pid, bool secondary) {
     if (!CGPreflightPostEventAccess()) {
         puts("Selection not tested: guest lacks input permission");
-        return 0;
+        return 19;
     }
     NSInteger before=NSPasteboard.generalPasteboard.changeCount;
-    mouse(kCGEventMouseMoved,95,118);
+    int left=95,top=118;
+    CGDirectDisplayID target=CGMainDisplayID();
+    if(secondary) {
+        CGDirectDisplayID ids[16];
+        uint32_t count;
+        if(CGGetActiveDisplayList(16,ids,&count)!=kCGErrorSuccess)return 17;
+        for (uint32_t i=0;i<count;i++)if(CGDisplayBounds(ids[i]).origin.x<0)target=ids[i];
+        if(target==CGMainDisplayID())return 17;
+        left=CGDisplayBounds(target).origin.x+192;
+        top=CGDisplayBounds(target).origin.y+184;
+    }
+    CGRect screen=CGDisplayBounds(target);
+    mouse(kCGEventMouseMoved,left,top);
     usleep(300000);
+    ox_begin_capture();
     int display[4];
     if (!ox_display(display)) return 7;
-    double scale = (double)display[2] / CGDisplayBounds(CGMainDisplayID()).size.width;
+    double scale = (double)display[2] / screen.size.width;
+    int regions[64];
+    int n=ox_monitors(regions,16);
+    printf("Capture display: %d,%d %dx%d @ %.2fx monitors=%d\n",display[0],display[1],display[2],display[3],scale,n);
+    if(secondary && (scale!=2 || n<2 || display[0]>=0))return 18;
     const int width = (int)round(420*scale), height = (int)round(280*scale);
     NSMutableData *expected = [NSMutableData dataWithLength:(size_t)width*height*4];
-    if (!ox_capture(lround(95*scale),lround(118*scale),width,height,expected.mutableBytes)) return 7;
+    if (!ox_capture(lround(left*scale),lround(top*scale),width,height,expected.mutableBytes)) return 7;
     key(122, kCGEventFlagMaskSecondaryFn); // F1
     bool overlay=false;
     for (int i=0;i<40 && !overlay;i++) {
@@ -44,10 +61,10 @@ static int selection(pid_t pid) {
             if ([w[(__bridge id)kCGWindowOwnerPID] intValue]!=pid)continue;
             CGRect rect;
             if(CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(__bridge id)kCGWindowBounds],&rect)
-                && rect.size.width>=CGDisplayBounds(CGMainDisplayID()).size.width &&
-                rect.size.height>=CGDisplayBounds(CGMainDisplayID()).size.height) {
+                && rect.size.width>=screen.size.width &&
+                rect.size.height>=screen.size.height) {
                 printf("Overlay origin: %.0f,%.0f\n",rect.origin.x,rect.origin.y);
-                if(rect.origin.x!=0 || rect.origin.y!=0)return 8;
+                if(!CGRectEqualToRect(screen,rect))continue;
                 overlay=true;
             }
         }
@@ -57,14 +74,14 @@ static int selection(pid_t pid) {
         return 4;
     }
     sleep(1);
-    mouse(kCGEventLeftMouseDown,95,118);
-    mouse(kCGEventLeftMouseDragged,285,240);
-    mouse(kCGEventLeftMouseDragged,515,398);
-    mouse(kCGEventLeftMouseUp,515,398);
+    mouse(kCGEventLeftMouseDown,left,top);
+    mouse(kCGEventLeftMouseDragged,left+190,top+122);
+    mouse(kCGEventLeftMouseDragged,left+420,top+280);
+    mouse(kCGEventLeftMouseUp,left+420,top+280);
     sleep(1);
     NSTask *picture=[NSTask new];
     picture.executableURL=[NSURL fileURLWithPath:@"/usr/sbin/screencapture"];
-    picture.arguments=@[@"-x",@"-m",@"dist/macos-selection.png"];
+    picture.arguments=secondary ? @[@"-x",@"-D",@"2",@"dist/macos-retina.png"] : @[@"-x",@"-m",@"dist/macos-selection.png"];
     if ([picture launchAndReturnError:nil]) [picture waitUntilExit];
     key(8,kCGEventFlagMaskCommand);
     for(int i=0;i<40;i++) {
@@ -93,7 +110,7 @@ static int selection(pid_t pid) {
         for (int y=0;y<height;y++) for(int x=0;x<width;x++) {
             if (memcmp(a+4*(y*width+x),b+4*(y*w+x),3))changed++;
         }
-        printf("Clipboard vs source at (95,118): %zu of %d RGB pixels differ\n",changed,width*height);
+        printf("Clipboard vs source: %zu of %d RGB pixels differ\n",changed,width*height);
         // Ignore tiny antialiasing fluctuations, but reject shifted windows or tinted crops.
         return changed*100 <= (size_t)width*height ? 0 : 10;
     }
@@ -196,7 +213,7 @@ static int probe(void) {
 }
 
 int main(int argc, const char **argv) {
-    if((argc!=2 && argc!=6) || atoi(argv[1])<=1 || !getenv("LAB_RUNNER") ||
+    if((argc!=2 && argc!=3 && argc!=6) || atoi(argv[1])<=1 || !getenv("LAB_RUNNER") ||
        strcmp(getenv("LAB_RUNNER"),"github-hosted") || !getenv("GITHUB_REPOSITORY") ||
        strcmp(getenv("GITHUB_REPOSITORY"),"kiko-love/OxPin")) return 9;
     @autoreleasepool {
@@ -211,13 +228,14 @@ int main(int argc, const char **argv) {
         puts("AppKit geometry passed: 8 simulated positions and scales");
         if (!CGPreflightScreenCaptureAccess()) {
             puts("ScreenCaptureKit not tested: guest lacks recording permission");
-            return 0;
+            return 19;
         }
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             @autoreleasepool {
                 if(argc==6)exit(control(argv));
+                if(argc==3)exit(selection(atoi(argv[1]),true));
                 int result=probe();
-                exit(result ? result : selection(atoi(argv[1])));
+                exit(result ? result : selection(atoi(argv[1]),false));
             }
         });
         dispatch_main();

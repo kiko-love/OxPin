@@ -11,12 +11,8 @@
 void ox_start(void){}
 // Use a single pixel grid for one capture session. AppKit positions are points;
 // reselect the display and its own backing scale on each global invocation.
-static _Atomic uint32_t active;
-static _Atomic double pixelScale;
-static CGDirectDisplayID selected(void) {
-    uint32_t id=atomic_load(&active);
-    return id && CGDisplayIsActive(id) ? id : CGMainDisplayID();
-}
+typedef struct { CGDirectDisplayID display; float density; } CaptureGrid;
+static _Atomic(CaptureGrid) active;
 static double display_scale(CGDirectDisplayID id) {
     CGDisplayModeRef mode=CGDisplayCopyDisplayMode(id);
     if(!mode)return 1;
@@ -24,10 +20,15 @@ static double display_scale(CGDirectDisplayID id) {
     CGDisplayModeRelease(mode);
     return factor>0 ? factor : 1;
 }
-static double scale(void) {
-    double value=atomic_load(&pixelScale);
-    return value>0 ? value : display_scale(selected());
+// Publish the display and density together. When a display goes offline,
+// never apply the old Retina density to the fallback display.
+static CaptureGrid current_grid(void) {
+    CaptureGrid grid=atomic_load(&active);
+    if(grid.display && CGDisplayIsActive(grid.display))return grid;
+    CGDirectDisplayID primary=CGMainDisplayID();
+    return (CaptureGrid){primary,display_scale(primary)};
 }
+static double scale(void) {return current_grid().density;}
 void ox_begin_capture(void) {
     CGDirectDisplayID id=CGMainDisplayID();
     CGEventRef event=CGEventCreate(NULL);
@@ -36,14 +37,15 @@ void ox_begin_capture(void) {
         if(CGGetDisplaysWithPoint(CGEventGetLocation(event),1,&under,&count)==kCGErrorSuccess && count)id=under;
         CFRelease(event);
     }
-    atomic_store(&pixelScale,display_scale(id));
-    atomic_store(&active,id);
+    CaptureGrid grid={id,display_scale(id)};
+    atomic_store(&active,grid);
 }
 static void pixel_rect(CGRect b,int *r) {
     ox_pixels(b,scale(),r);
 }
 bool ox_display(int *r){
-    pixel_rect(CGDisplayBounds(selected()),r);
+    CaptureGrid grid=current_grid();
+    ox_pixels(CGDisplayBounds(grid.display),grid.density,r);
     return r[2]>0 && r[3]>0;
 }
 int ox_monitors(int *rects,int capacity) {
@@ -59,8 +61,9 @@ int ox_monitors(int *rects,int capacity) {
 bool ox_capture(int x,int y,int w,int h,uint8_t *out){
     @autoreleasepool {
         if(!CGPreflightScreenCaptureAccess()&&!CGRequestScreenCaptureAccess())return false;
-        CGDirectDisplayID displayID=selected();
-        int bounds[4]; pixel_rect(CGDisplayBounds(displayID),bounds);
+        CaptureGrid grid=current_grid();
+        CGDirectDisplayID displayID=grid.display;
+        int bounds[4]; ox_pixels(CGDisplayBounds(displayID),grid.density,bounds);
         if(x<bounds[0] || y<bounds[1] || (int64_t)x+w>bounds[0]+bounds[2] || (int64_t)y+h>bounds[1]+bounds[3])return false;
         x-=bounds[0]; y-=bounds[1];
         // ScreenCaptureKit replies on a system queue. Only wait on the capture

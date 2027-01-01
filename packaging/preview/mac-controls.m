@@ -8,11 +8,17 @@ static void label(NSView *v, NSString *text, CGFloat y, CGFloat font){
     field.textColor=[NSColor colorWithSRGBRed:0.10 green:0.18 blue:0.30 alpha:1];
     [v addSubview:field];
 }
-int main(void) {
+extern CGRect attachDisplay(void);
+int main(int argc, const char **argv) {
     @autoreleasepool {
         NSApplication *app=[NSApplication sharedApplication];
         [app setActivationPolicy:NSApplicationActivationPolicyRegular];
-        NSWindow *window=[[NSWindow alloc] initWithContentRect:NSMakeRect(175,190,670,380)
+        NSRect frame=NSMakeRect(175,190,670,380);
+        if(argc==2 && !strcmp(argv[1],"--retina")) {
+            CGRect screen=attachDisplay();
+            frame.origin=NSMakePoint(screen.origin.x+175,CGDisplayBounds(CGMainDisplayID()).size.height-screen.origin.y-525);
+        }
+        NSWindow *window=[[NSWindow alloc] initWithContentRect:frame
             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
         window.title=@"Harbor   /   Weekly report";
         window.backgroundColor=[NSColor colorWithSRGBRed:0.93 green:0.95 blue:0.98 alpha:1];
