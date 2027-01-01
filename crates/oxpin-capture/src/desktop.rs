@@ -34,7 +34,16 @@ impl Screen {
     }
     #[cfg(unix)]
     pub fn monitors() -> Vec<Self> {
-        vec![Self::bounds()]
+        let displays: Vec<_> = oxpin_native::monitors()
+            .into_iter()
+            .filter(|r| r[2] > 0 && r[3] > 0)
+            .map(|[x, y, w, h]| Self { x, y, w, h })
+            .collect();
+        if displays.is_empty() {
+            vec![Self::bounds()]
+        } else {
+            displays
+        }
     }
     #[cfg(windows)]
     pub fn bounds() -> Self {

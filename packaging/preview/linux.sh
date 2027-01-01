@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-name=OxPin-0.5.0-preview-linux-amd64
+name=OxPin-0.6.0-preview-linux-amd64
 pkg="$RUNNER_TEMP/deb"
 root="$pkg/usr"
 mkdir -p dist "$pkg/DEBIAN" "$root/bin" "$root/share/applications" "$root/share/icons/hicolor/256x256/apps" "$root/share/doc/oxpin"
@@ -24,13 +24,13 @@ cp PRIVACY.md packaging/preview/README.md packaging/preview/THIRD-PARTY-NOTICES.
 cp dist/source.tar.gz "$root/share/doc/oxpin/"
 cat > "$pkg/DEBIAN/control" <<'EOF'
 Package: oxpin
-Version: 0.5.0~preview1
+Version: 0.6.0~preview1
 Architecture: amd64
 Section: graphics
 Priority: optional
 Maintainer: OxPin contributors <57704238+kiko-love@users.noreply.github.com>
 Homepage: https://github.com/kiko-love/OxPin
-Depends: libc6 (>= 2.39), libstdc++6, libssl3t64, libx11-6, libxcb1, libxext6, libxkbcommon-x11-0, libxkbcommon0, libxtst6, libxfixes3, libfontconfig1, libasound2t64, libpangocairo-1.0-0, libpango-1.0-0, libsecret-1-0, libtesseract5, tesseract-ocr-eng, tesseract-ocr-chi-sim, libvulkan1, fonts-noto-cjk
+Depends: libc6 (>= 2.39), libstdc++6, libssl3t64, libx11-6, libxrandr2, libatspi2.0-0t64, at-spi2-core, libxcb1, libxext6, libxkbcommon-x11-0, libxkbcommon0, libxtst6, libxfixes3, libfontconfig1, libasound2t64, libpangocairo-1.0-0, libpango-1.0-0, libsecret-1-0, libtesseract5, tesseract-ocr-eng, tesseract-ocr-chi-sim, libvulkan1, fonts-noto-cjk
 Recommends: mesa-vulkan-drivers
 Description: OxPin X11 desktop preview for Ubuntu 24.04
  Screenshot and pinning tool with local OCR and annotation.
@@ -42,7 +42,7 @@ sudo apt-get install --no-install-recommends -y "./dist/$name.deb"
 cmp /usr/bin/oxpin target/release/oxpin
 ldd /usr/bin/oxpin | tee "$RUNNER_TEMP/linked"
 if grep -q 'not found' "$RUNNER_TEMP/linked"; then exit 3; fi
-xvfb-run -a -s "-screen 0 1440x900x24" bash packaging/preview/x11-smoke.sh
+dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash packaging/preview/x11-smoke.sh
 sudo apt-get remove -y oxpin
 test ! -f /usr/bin/oxpin
 test ! -f /usr/share/applications/io.github.kiko_love.OxPin.desktop

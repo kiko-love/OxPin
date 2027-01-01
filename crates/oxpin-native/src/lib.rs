@@ -9,6 +9,9 @@ unsafe extern "C" {
     #[cfg(target_os = "macos")]
     fn ox_handle(view: *mut c_void) -> isize;
     fn ox_start();
+    fn ox_begin_capture();
+    fn ox_monitors(rects: *mut i32, capacity: i32) -> i32;
+    fn ox_controls(x: i32, y: i32, window: isize, rects: *mut i32, capacity: i32) -> i32;
     fn ox_display(bounds: *mut i32) -> bool;
     fn ox_capture(x: i32, y: i32, w: i32, h: i32, pixels: *mut u8) -> bool;
     fn ox_cursor(point: *mut i32) -> bool;
@@ -42,6 +45,25 @@ pub unsafe fn window_id(view: *mut c_void) -> isize {
 pub fn start() {
     unsafe { ox_start() }
 }
+pub fn begin_capture() {
+    // Choose the active display once, before sampling the cursor or starting hit testing.
+    unsafe { ox_begin_capture() }
+}
+
+pub fn monitors() -> Vec<[i32; 4]> {
+    let mut out = [[0; 4]; 32];
+    // Native adapters write at most capacity four-integer rectangles and retain no pointers.
+    let n = unsafe { ox_monitors(out.as_mut_ptr().cast(), out.len() as i32) };
+    out[..n.clamp(0, 32) as usize].to_vec()
+}
+
+pub fn controls([x, y]: [i32; 2], window: isize) -> Vec<[i32; 4]> {
+    let mut out = [[0; 4]; 20];
+    // Accessibility calls run exclusively on the picker worker. No text is requested.
+    let n = unsafe { ox_controls(x, y, window, out.as_mut_ptr().cast(), out.len() as i32) };
+    out[..n.clamp(0, 20) as usize].to_vec()
+}
+
 pub fn display() -> Option<[i32; 4]> {
     let mut rect = [0; 4];
     unsafe { ox_display(rect.as_mut_ptr()) }.then_some(rect)

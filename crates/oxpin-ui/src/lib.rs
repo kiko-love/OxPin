@@ -481,6 +481,14 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 .take()
                                 .filter(|(start, _, _)| *start == timing.start);
                             let displays = oxpin_capture::Screen::monitors();
+                            #[cfg(unix)]
+                            if std::env::var_os("OXPIN_METRICS").is_some() {
+                                eprintln!(
+                                    "[oxpin] monitors={} frame={:?}",
+                                    displays.len(),
+                                    timing.desktop
+                                );
+                            }
                             if std::mem::take(&mut refreshing)
                                 && let Some(handle) = screen_handle
                                 && let Some(view) = overlay.as_ref().and_then(WeakEntity::upgrade)

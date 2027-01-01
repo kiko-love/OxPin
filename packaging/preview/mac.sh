@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "${LAB_RUNNER:-}" == github-hosted && "${GITHUB_REPOSITORY:-}" == kiko-love/OxPin ]]
-name=OxPin-0.5.0-preview-macos-$(uname -m)
+name=OxPin-0.6.0-preview-macos-$(uname -m)
 work="$RUNNER_TEMP/stage"
 app="$work/OxPin.app"
 res="$app/Contents/Resources"
@@ -22,8 +22,8 @@ cat > "$app/Contents/Info.plist" <<'EOF'
 <key>CFBundleExecutable</key><string>OxPin</string>
 <key>CFBundleIconFile</key><string>OxPin.icns</string>
 <key>CFBundleIdentifier</key><string>io.github.kiko-love.OxPin</string>
-<key>CFBundleShortVersionString</key><string>0.5.0</string>
-<key>CFBundleVersion</key><string>5001</string>
+<key>CFBundleShortVersionString</key><string>0.6.0</string>
+<key>CFBundleVersion</key><string>6001</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
@@ -44,7 +44,7 @@ ditto "$mount/OxPin.app" /Applications/OxPin.app
 hdiutil detach "$mount"
 codesign --verify --deep --strict /Applications/OxPin.app
 cmp "$app/Contents/MacOS/OxPin" /Applications/OxPin.app/Contents/MacOS/OxPin
-RUST_BACKTRACE=1 /Applications/OxPin.app/Contents/MacOS/OxPin --settings > "$RUNNER_TEMP/oxpin.log" 2>&1 &
+OXPIN_METRICS=1 RUST_BACKTRACE=1 /Applications/OxPin.app/Contents/MacOS/OxPin --settings > "$RUNNER_TEMP/oxpin.log" 2>&1 &
 pid=$!
 trap 'tail -55 "$RUNNER_TEMP/oxpin.log"; if kill -0 "$pid" 2>/dev/null; then kill "$pid"; fi' EXIT
 sleep 9

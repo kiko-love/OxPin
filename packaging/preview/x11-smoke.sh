@@ -2,6 +2,9 @@
 set -euo pipefail
 [[ "${LAB_RUNNER:-}" == github-hosted && "${GITHUB_REPOSITORY:-}" == kiko-love/OxPin ]]
 export XDG_SESSION_TYPE=x11
+export OXPIN_METRICS=1
+export GTK_MODULES=gail:atk-bridge
+export NO_AT_BRIDGE=0
 export XDG_RUNTIME_DIR="$RUNNER_TEMP/oxpin-runtime"
 mkdir -pm700 "$XDG_RUNTIME_DIR"
 export OMP_THREAD_LIMIT=2
@@ -53,6 +56,7 @@ for i in {1..20}; do
     if timeout 2s xclip -selection clipboard -target UTF8_STRING -out >"$RUNNER_TEMP/result.txt" 2>/dev/null && grep -q 285 "$RUNNER_TEMP/result.txt"; then
         echo "Ctrl+Alt+R recognized: $(cat "$RUNNER_TEMP/result.txt")"
         kill -0 "$app"
+        bash packaging/preview/x11-controls.sh
         exit 0
     fi
 done

@@ -6,6 +6,8 @@ fn main() {
             let packages = [
                 "pangocairo",
                 "x11",
+                "xrandr",
+                "atspi-2",
                 "xext",
                 "xtst",
                 "libsecret-1",
@@ -35,6 +37,7 @@ fn main() {
         Ok("macos") => {
             for name in [
                 "AppKit",
+                "ApplicationServices",
                 "CoreGraphics",
                 "ScreenCaptureKit",
                 "Vision",

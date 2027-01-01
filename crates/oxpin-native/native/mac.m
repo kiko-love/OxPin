@@ -1,4 +1,6 @@
 #import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+#include <stdatomic.h>
 #import <Vision/Vision.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <Security/Security.h>
@@ -6,23 +8,62 @@
 
 // GPUI must create its own NSApplication subclass before any AppKit services.
 void ox_start(void){}
-static double scale(void){
-    CGDirectDisplayID main=CGMainDisplayID();
-    CGDisplayModeRef mode=CGDisplayCopyDisplayMode(main);
+// Use a single pixel grid for one capture session. AppKit positions are points;
+// reselect the display and its own backing scale on each global invocation.
+static _Atomic uint32_t active;
+static _Atomic double pixelScale;
+static CGDirectDisplayID selected(void) {
+    uint32_t id=atomic_load(&active);
+    return id && CGDisplayIsActive(id) ? id : CGMainDisplayID();
+}
+static double display_scale(CGDirectDisplayID id) {
+    CGDisplayModeRef mode=CGDisplayCopyDisplayMode(id);
     if(!mode)return 1;
     double factor=(double)CGDisplayModeGetPixelWidth(mode)/MAX(1,CGDisplayModeGetWidth(mode));
     CGDisplayModeRelease(mode);
-    return factor;
+    return factor>0 ? factor : 1;
+}
+static double scale(void) {
+    double value=atomic_load(&pixelScale);
+    return value>0 ? value : display_scale(selected());
+}
+void ox_begin_capture(void) {
+    CGDirectDisplayID id=CGMainDisplayID();
+    CGEventRef event=CGEventCreate(NULL);
+    if(event){
+        uint32_t count=0;CGDirectDisplayID under;
+        if(CGGetDisplaysWithPoint(CGEventGetLocation(event),1,&under,&count)==kCGErrorSuccess && count)id=under;
+        CFRelease(event);
+    }
+    atomic_store(&pixelScale,display_scale(id));
+    atomic_store(&active,id);
+}
+static void pixel_rect(CGRect b,int *r) {
+    double s=scale();
+    r[0]=lround(b.origin.x*s); r[1]=lround(b.origin.y*s);
+    r[2]=lround(b.size.width*s);r[3]=lround(b.size.height*s);
 }
 bool ox_display(int *r){
-    CGRect rect=CGDisplayBounds(CGMainDisplayID()); double s=scale();
-    r[0]=r[1]=0;r[2]=lround(rect.size.width*s);r[3]=lround(rect.size.height*s);
+    pixel_rect(CGDisplayBounds(selected()),r);
     return r[2]>0 && r[3]>0;
+}
+int ox_monitors(int *rects,int capacity) {
+    CGDirectDisplayID ids[32];uint32_t count=0;
+    if(CGGetActiveDisplayList(32,ids,&count)!=kCGErrorSuccess)return 0;
+    int n=0;
+    for (uint32_t i=0; i<count && n<capacity; ++i){
+        if(!CGDisplayIsInMirrorSet(ids[i]) || CGDisplayMirrorsDisplay(ids[i])==kCGNullDirectDisplay)
+            pixel_rect(CGDisplayBounds(ids[i]),rects+4*n++);
+    }
+    return n;
 }
 bool ox_capture(int x,int y,int w,int h,uint8_t *out){
     @autoreleasepool {
         if(!CGPreflightScreenCaptureAccess()&&!CGRequestScreenCaptureAccess())return false;
-        int bounds[4]; if(!ox_display(bounds)||x<0||y<0||w>bounds[2]-x||h>bounds[3]-y)return false;
+        CGDirectDisplayID displayID=selected();
+        int bounds[4]; pixel_rect(CGDisplayBounds(displayID),bounds);
+        if(x<bounds[0] || y<bounds[1] || (int64_t)x+w>bounds[0]+bounds[2] || (int64_t)y+h>bounds[1]+bounds[3])return false;
+        x-=bounds[0]; y-=bounds[1];
         // ScreenCaptureKit replies on a system queue. Only wait on the capture
         // worker, and retain no caller memory in case a callback arrives late.
         const int width=bounds[2],height=bounds[3];
@@ -32,7 +73,7 @@ bool ox_capture(int x,int y,int w,int h,uint8_t *out){
             completionHandler:^(SCShareableContent *content,NSError *failure){
                 SCDisplay *screen=nil;
                 for(SCDisplay *candidate in content.displays){
-                    if(candidate.displayID==CGMainDisplayID()){screen=candidate;break;}
+                    if(candidate.displayID==displayID){screen=candidate;break;}
                 }
                 if(!screen||failure){dispatch_semaphore_signal(done);return;}
                 SCContentFilter *filter=[[SCContentFilter alloc] initWithDisplay:screen excludingWindows:@[]];
@@ -70,7 +111,9 @@ bool ox_foreground(char *name,int capacity){
         return path && [path getCString:name maxLength:capacity encoding:NSUTF8StringEncoding];
     }
 }
+static _Thread_local pid_t lastOwner;
 Id ox_target(int x,int y,int *r){
+    lastOwner=0;
     @autoreleasepool {
         double s=scale();CGPoint point=CGPointMake(x/s,y/s);
         NSArray *list=CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly|kCGWindowListExcludeDesktopElements,kCGNullWindowID));
@@ -81,9 +124,50 @@ Id ox_target(int x,int y,int *r){
             if(!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(__bridge id)kCGWindowBounds],&b) || !CGRectContainsPoint(b,point))continue;
             r[0]=lround(b.origin.x*s);r[1]=lround(b.origin.y*s);
             r[2]=lround(b.size.width*s);r[3]=lround(b.size.height*s);
+            lastOwner=[info[(__bridge id)kCGWindowOwnerPID] intValue];
             return [info[(__bridge id)kCGWindowNumber] integerValue];
         }
         return 0;
+    }
+}
+// Query the owning application rather than the system-wide AX hit target:
+// the transparent OxPin panel can otherwise obscure every subsequent hit.
+int ox_controls(int x,int y,Id windowID,int *rects,int capacity) {
+    @autoreleasepool {
+        if(!windowID || !lastOwner || !AXIsProcessTrusted())return 0;
+        AXUIElementRef app=AXUIElementCreateApplication(lastOwner);
+        if(!app)return 0;
+        AXUIElementSetMessagingTimeout(app,0.05);
+        double s=scale();
+        AXUIElementRef node=NULL;
+        AXUIElementCopyElementAtPosition(app,x/s,y/s,&node);
+        CFRelease(app);
+        int count=0;
+        CFAbsoluteTime limit=CFAbsoluteTimeGetCurrent()+0.08;
+        for(int i=0;node && count<capacity && i<24 && CFAbsoluteTimeGetCurrent()<limit;++i){
+            AXUIElementSetMessagingTimeout(node,0.03);
+            CFTypeRef origin=NULL,size=NULL,parent=NULL;
+            AXUIElementCopyAttributeValue(node,kAXPositionAttribute,&origin);
+            AXUIElementCopyAttributeValue(node,kAXSizeAttribute,&size);
+            CGRect b;
+            if(origin && size && CFGetTypeID(origin)==AXValueGetTypeID() &&
+               CFGetTypeID(size)==AXValueGetTypeID() &&
+               AXValueGetValue((AXValueRef)origin,kAXValueCGPointType,&b.origin) &&
+               AXValueGetValue((AXValueRef)size,kAXValueCGSizeType,&b.size) &&
+               CGRectContainsPoint(b,CGPointMake(x/s,y/s)) &&
+               b.size.width<65536 && b.size.height<65536)
+                pixel_rect(b,rects+4*count++);
+            if(origin) CFRelease(origin);
+            if(size) CFRelease(size);
+            AXUIElementCopyAttributeValue(node,kAXParentAttribute,&parent);
+            CFRelease(node);
+            if (parent && CFGetTypeID(parent)!=AXUIElementGetTypeID()){
+                CFRelease(parent);break;
+            }
+            node=(AXUIElementRef)parent;
+        }
+        if(node) CFRelease(node);
+        return count;
     }
 }
 bool ox_advance(Id id,int x,int y,bool horizontal){

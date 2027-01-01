@@ -6,7 +6,10 @@
 typedef intptr_t Id;
 typedef void (*Word)(void *, const char *, int, int, int, int);
 void ox_start(void);
+void ox_begin_capture(void);
 bool ox_display(int *bounds);
+int ox_monitors(int *rects, int capacity);
+int ox_controls(int x, int y, Id window, int *rects, int capacity);
 bool ox_capture(int x, int y, int w, int h, unsigned char *pixels);
 bool ox_cursor(int *point);
 uint32_t ox_epoch(void);

@@ -230,7 +230,8 @@ pub fn validate_rules(rules: &str) -> bool {
         .filter(|s| !s.is_empty())
         .all(|rule| {
             let (name, keys) = rule.split_once('=').unwrap_or((rule, "*"));
-            name.trim().to_ascii_lowercase().ends_with(".exe")
+            !name.trim().is_empty()
+                && (!cfg!(windows) || name.trim().to_ascii_lowercase().ends_with(".exe"))
                 && !name.contains(['/', '\\'])
                 && (keys.trim() == "*" || keys.split([',', '，']).all(|s| parse_hotkey(s).is_ok()))
         })

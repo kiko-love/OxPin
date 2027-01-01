@@ -10,7 +10,7 @@ pub fn capture_region(area: Screen) -> Result<BgraFrame, CaptureError> {
     let pixels = oxpin_native::capture([x, y, w, h]).ok_or_else(|| {
         CaptureError::Desktop(
             if cfg!(target_os = "macos") {
-                "无法读取主屏幕。请在系统设置的隐私与安全性中授权屏幕录制后重启 OxPin。"
+                "无法读取指针所在屏幕。请在系统设置的隐私与安全性中授权屏幕录制后重启 OxPin。"
             } else {
                 "未能读取桌面。此预览版需要 X11 会话，暂不支持 Wayland。"
             }

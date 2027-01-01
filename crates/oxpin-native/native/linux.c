@@ -5,6 +5,8 @@
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/extensions/shape.h>
+#include <X11/extensions/Xrandr.h>
+#include <atspi/atspi.h>
 #include <X11/extensions/XTest.h>
 #include <pango/pangocairo.h>
 #include <libsecret/secret.h>
@@ -22,6 +24,22 @@ static int handle_error(Display *d,XErrorEvent *event) {
 static Display *display(void) {
     if(!connection) connection=XOpenDisplay(NULL);
     failed=false;return connection;
+}
+void ox_begin_capture(void) {}
+int ox_monitors(int *rects,int capacity) {
+    Display *d=display();
+    int major=0,minor=0,n=0,count=0;
+    if (!d || !XRRQueryVersion(d,&major,&minor) || (major==1 && minor<5))return 0;
+    XRRMonitorInfo *monitors=XRRGetMonitors(d,DefaultRootWindow(d),True,&n);
+    if (!monitors) return 0;
+    for (int i=0;i<n && count<capacity;++i) {
+        XRRMonitorInfo m=monitors[i];
+        if (m.width<=0 || m.height<=0) continue;
+        int *r=rects+4*count++;
+        r[0]=m.x; r[1]=m.y; r[2]=m.width; r[3]=m.height;
+    }
+    XRRFreeMonitors(monitors);
+    return count;
 }
 void ox_start(void){XInitThreads();XSetErrorHandler(handle_error);}
 bool ox_display(int *r){
@@ -88,16 +106,96 @@ static bool geometry(Display *d,Window w,int *r){
 Id ox_target(int x,int y,int *r){
     Display *d=display();if(!d)return 0;
     Window root,parent,*list=NULL,selected=0;unsigned int n=0;
-    if(!XQueryTree(d,DefaultRootWindow(d),&root,&parent,&list,&n))return 0;
+    // Reparenting WMs expose decorations as root children. Prefer real client
+    // windows so the hit test sees the correct application PID below our panel.
+    Atom type; int fmt; unsigned long count,remaining; unsigned char *raw=NULL;
+    if (XGetWindowProperty(d,DefaultRootWindow(d),XInternAtom(d,"_NET_CLIENT_LIST_STACKING",False),
+            0,4096,False,XA_WINDOW,&type,&fmt,&count,&remaining,&raw)==Success &&
+            type==XA_WINDOW && fmt==32 && raw && count) {
+        list=(Window *)raw; n=(unsigned int)count;
+    } else {
+        if (raw) XFree(raw);
+        if(!XQueryTree(d,DefaultRootWindow(d),&root,&parent,&list,&n))return 0;
+    }
     for(unsigned int i=n;i>0;--i){
         Window w=list[i-1]; XWindowAttributes a;
         if(!XGetWindowAttributes(d,w,&a)||a.override_redirect||a.class!=InputOutput||a.map_state!=IsViewable)continue;
-        if(x<a.x||y<a.y||x>=a.x+a.width||y>=a.y+a.height)continue;
         if(property(d,w,"_NET_WM_PID")==(Window)getpid())continue;
-        if(geometry(d,w,r)){selected=w;break;}
+        if(geometry(d,w,r) && x>=r[0] && y>=r[1] && x<r[0]+r[2] && y<r[1]+r[3]){
+            selected=w;break;
+        }
     }
     if(list)XFree(list);
     return selected;
+}
+// Access only geometry on the picker thread. No names, values or text cross the bus.
+static bool hit_box(AtspiAccessible *node,int x,int y,int *box) {
+    AtspiComponent *component=atspi_accessible_get_component_iface(node);
+    if(!component)return false;
+    AtspiRect *r=atspi_component_get_extents(component,ATSPI_COORD_TYPE_SCREEN,NULL);
+    g_object_unref(component);
+    bool hit=r && r->width>0 && r->height>0 && r->x<=x && r->y<=y &&
+             (int64_t)x-r->x<r->width && (int64_t)y-r->y<r->height;
+    if(hit){box[0]=r->x;box[1]=r->y;box[2]=r->width;box[3]=r->height;}
+    g_free(r);
+    return hit;
+}
+static AtspiAccessible *child_at(AtspiAccessible *node,int x,int y,gint64 until) {
+    AtspiComponent *component=atspi_accessible_get_component_iface(node);
+    AtspiAccessible *child=NULL;
+    if(component){
+        child=atspi_component_get_accessible_at_point(component,x,y,ATSPI_COORD_TYPE_SCREEN,NULL);
+        g_object_unref(component);
+    }
+    if(child && child!=node)return child;
+    if(child)g_object_unref(child);
+    // Some toolkits implement extents but not GetAccessibleAtPoint.
+    int count=atspi_accessible_get_child_count(node,NULL);
+    for (int i=0;i<count && i<32 && g_get_monotonic_time()<until;i++){
+        child=atspi_accessible_get_child_at_index(node,i,NULL);
+        if(!child)continue;
+        int r[4];
+        if(child!=node && hit_box(child,x,y,r))return child;
+        g_object_unref(child);
+    }
+    return NULL;
+}
+int ox_controls(int x,int y,Id window,int *rects,int capacity) {
+    Display *d=display();
+    if(!window || !d || capacity<1)return 0;
+    unsigned long pid=property(d,window,"_NET_WM_PID");
+    if(!pid || pid==(unsigned long)getpid()) return 0;
+    static bool ready=false;
+    if(!ready){
+        if(atspi_init()>1)return 0;
+        atspi_set_timeout(45,90);
+        ready=true;
+    }
+    gint64 until=g_get_monotonic_time()+95000;
+    AtspiAccessible *root=atspi_get_desktop(0);
+    if(!root)return 0;
+    int n=atspi_accessible_get_child_count(root,NULL),hits=0;
+    for(int i=0;i<n && !hits && g_get_monotonic_time()<until;i++){
+        AtspiAccessible *app=atspi_accessible_get_child_at_index(root,i,NULL);
+        if(!app) continue;
+        if(atspi_accessible_get_process_id(app,NULL)==pid){
+            int frames=atspi_accessible_get_child_count(app,NULL);
+            for(int j=frames-1;j>=0 && !hits && g_get_monotonic_time()<until;j--){
+                AtspiAccessible *node=atspi_accessible_get_child_at_index(app,j,NULL);
+                while(node && hits<capacity && g_get_monotonic_time()<until){
+                    if(!hit_box(node,x,y,rects+hits*4))break;
+                    hits++;
+                    AtspiAccessible *next=child_at(node,x,y,until);
+                    g_object_unref(node);
+                    node=next;
+                }
+                if(node)g_object_unref(node);
+            }
+        }
+        g_object_unref(app);
+    }
+    g_object_unref(root);
+    return hits;
 }
 bool ox_advance(Id target,int x,int y,bool horizontal){
     int pt[2],r[4];

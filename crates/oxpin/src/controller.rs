@@ -46,6 +46,8 @@ pub fn run(
                 if delay != 0 {
                     std::thread::sleep(Duration::from_millis(delay.into()));
                 }
+                #[cfg(unix)]
+                oxpin_native::begin_capture();
                 // 利用 GDI 等待桌面合成的时间并行建立首个窗口的控件索引。
                 let cursor = oxpin_system::RegionDetector::cursor_position();
                 if let Some(point) = cursor {
