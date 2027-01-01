@@ -88,7 +88,7 @@ xd(){
 }
 xd mousemove 700 400
 if [[ $DESKTOP == GNOME ]]; then xd key Super_L; sleep 2; fi
-WAYLAND_DEBUG=client oxpin --settings > >(grep --line-buffered -E 'wl_pointer.*(motion|button|enter)|^\[oxpin\]|panicked' >"$log/oxpin") 2>&1 &
+WAYLAND_DEBUG=client oxpin --settings > >(grep --line-buffered -E 'set_title.*贴图|wl_pointer.*(motion|button|enter)|^\[oxpin\]|panicked' >"$log/oxpin") 2>&1 &
 app=$!
 sleep 4
 kill -0 "$app"
@@ -105,19 +105,26 @@ sleep 2
 kill -0 "$app"
 if grep -q 'capture=' "$log/oxpin"; then echo 'Unexpected frame on cancel'; exit 4; fi
 shot source
-oxpin --capture &
-sleep 3
-shot chooser
-if [[ $DESKTOP == GNOME ]]; then
-    xd key c sleep .5 key Return
-else
-    # Plasma 5.27: disable the cursor and click Take in the system dialog.
-    xd mousemove 742 548 click 1 sleep .3 mousemove 971 678 click 1
-fi
-sleep 3
-shot response
-if [[ $DESKTOP == KDE ]]; then xd mousemove 797 679 click 1; sleep 2; fi
-grep 'capture=' "$log/oxpin"
+grant_screen(){
+    oxpin "$1" &
+    sleep 3
+    shot "$2chooser"
+    if [[ $DESKTOP == GNOME ]]; then
+        xd key c sleep .5 key Return
+    else
+        # Plasma 5.27: disable the cursor and click Take in the system dialog.
+        xd mousemove 742 548 click 1 sleep .3 mousemove 971 678 click 1
+    fi
+    sleep 3
+    shot "$2response"
+    if [[ $DESKTOP == KDE ]]; then xd mousemove 797 679 click 1; sleep 2; fi
+    for _ in {1..40}; do
+        if [[ $(grep -c 'capture=' "$log/oxpin") == "$3" ]]; then return; fi
+        sleep .2
+    done
+    return 1
+}
+grant_screen --capture '' 1
 sleep 2
 xd mousemove 620 410 sleep .5
 # Mutter can keep a fractional enter point until the first grabbed motion.
@@ -145,3 +152,27 @@ convert "$source" -crop "421x281+$x+$y" +repage -alpha off -depth 8 "RGB:$RUNNER
 convert "dist/$DESKTOP-copy.png" -alpha off -depth 8 "RGB:$RUNNER_TEMP/clip.rgb"
 cmp "$RUNNER_TEMP/source.rgb" "$RUNNER_TEMP/clip.rgb"
 echo "$DESKTOP native Wayland portal and clipboard match all 118301 RGB pixels"
+oxpin --pin
+sleep 2
+grep -q 'set_title.*贴图' "$log/oxpin"
+shot pin
+
+# Exercise a second consent cycle and actual local recognition in the app.
+# Keep the code at the lower left, independent of fractional pointer enter.
+kill "$fixture"
+/usr/bin/python3 packaging/wayland/flight.py >"$log/flight" 2>&1 &
+sleep 2
+shot document
+grant_screen --ocr ocr- 2
+sleep 1
+xd mousemove 1050 545 sleep .4 mousedown 1 sleep .15 mousemove 570 680 sleep .2 mousemove 190 841 sleep .2 mouseup 1
+sleep 2
+for _ in {1..8}; do
+    if timeout 3s wl-paste --type text 2>/dev/null |grep -q 285; then
+        echo "$DESKTOP screenshot, pin and shortcut OCR passed"
+        exit 0
+    fi
+    sleep .6
+done
+echo 'No flight number on clipboard'
+exit 5
