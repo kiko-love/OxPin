@@ -5,6 +5,7 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <Security/Security.h>
 #include "host.h"
+#include "mac-geometry.h"
 
 // GPUI must create its own NSApplication subclass before any AppKit services.
 void ox_start(void){}
@@ -39,9 +40,7 @@ void ox_begin_capture(void) {
     atomic_store(&active,id);
 }
 static void pixel_rect(CGRect b,int *r) {
-    double s=scale();
-    r[0]=lround(b.origin.x*s); r[1]=lround(b.origin.y*s);
-    r[2]=lround(b.size.width*s);r[3]=lround(b.size.height*s);
+    ox_pixels(b,scale(),r);
 }
 bool ox_display(int *r){
     pixel_rect(CGDisplayBounds(selected()),r);
@@ -122,8 +121,7 @@ Id ox_target(int x,int y,int *r){
                [info[(__bridge id)kCGWindowLayer] integerValue]!=0)continue;
             CGRect b;
             if(!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(__bridge id)kCGWindowBounds],&b) || !CGRectContainsPoint(b,point))continue;
-            r[0]=lround(b.origin.x*s);r[1]=lround(b.origin.y*s);
-            r[2]=lround(b.size.width*s);r[3]=lround(b.size.height*s);
+            ox_pixels(b,s,r);
             lastOwner=[info[(__bridge id)kCGWindowOwnerPID] intValue];
             return [info[(__bridge id)kCGWindowNumber] integerValue];
         }
@@ -143,12 +141,21 @@ int ox_controls(int x,int y,Id windowID,int *rects,int capacity) {
         AXUIElementCopyElementAtPosition(app,x/s,y/s,&node);
         CFRelease(app);
         int count=0;
+        NSArray *keys=@[(__bridge NSString *)kAXPositionAttribute,(__bridge NSString *)kAXSizeAttribute,
+                        (__bridge NSString *)kAXParentAttribute];
         CFAbsoluteTime limit=CFAbsoluteTimeGetCurrent()+0.08;
         for(int i=0;node && count<capacity && i<24 && CFAbsoluteTimeGetCurrent()<limit;++i){
             AXUIElementSetMessagingTimeout(node,0.03);
-            CFTypeRef origin=NULL,size=NULL,parent=NULL;
-            AXUIElementCopyAttributeValue(node,kAXPositionAttribute,&origin);
-            AXUIElementCopyAttributeValue(node,kAXSizeAttribute,&size);
+            // One IPC per ancestor. AX returns error values for missing attributes.
+            CFArrayRef attrs=NULL;
+            AXError status=AXUIElementCopyMultipleAttributeValues(node,(__bridge CFArrayRef)keys,0,&attrs);
+            if(status!=kAXErrorSuccess || !attrs || CFArrayGetCount(attrs)!=3){
+                if(attrs)CFRelease(attrs);
+                break;
+            }
+            CFTypeRef origin=CFArrayGetValueAtIndex(attrs,0);
+            CFTypeRef size=CFArrayGetValueAtIndex(attrs,1);
+            CFTypeRef parent=CFArrayGetValueAtIndex(attrs,2);
             CGRect b;
             if(origin && size && CFGetTypeID(origin)==AXValueGetTypeID() &&
                CFGetTypeID(size)==AXValueGetTypeID() &&
@@ -157,14 +164,11 @@ int ox_controls(int x,int y,Id windowID,int *rects,int capacity) {
                CGRectContainsPoint(b,CGPointMake(x/s,y/s)) &&
                b.size.width<65536 && b.size.height<65536)
                 pixel_rect(b,rects+4*count++);
-            if(origin) CFRelease(origin);
-            if(size) CFRelease(size);
-            AXUIElementCopyAttributeValue(node,kAXParentAttribute,&parent);
+            AXUIElementRef next=parent && CFGetTypeID(parent)==AXUIElementGetTypeID()
+                ? (AXUIElementRef)CFRetain(parent) : NULL;
+            CFRelease(attrs);
             CFRelease(node);
-            if (parent && CFGetTypeID(parent)!=AXUIElementGetTypeID()){
-                CFRelease(parent);break;
-            }
-            node=(AXUIElementRef)parent;
+            node=next;
         }
         if(node) CFRelease(node);
         return count;
@@ -184,9 +188,8 @@ Id ox_handle(void *view){
 static NSWindow *window(Id id){return [NSApp windowWithWindowNumber:id];}
 bool ox_bounds(Id id,int *r){
     NSWindow *win=window(id);if(!win)return false;
-    double s=scale();NSRect b=win.frame;
-    r[0]=lround(b.origin.x*s);r[1]=lround((CGDisplayBounds(CGMainDisplayID()).size.height-NSMaxY(b))*s);
-    r[2]=lround(b.size.width*s);r[3]=lround(b.size.height*s);return true;
+    pixel_rect(ox_quartz_rect(win.frame, CGDisplayBounds(CGMainDisplayID()).size.height),r);
+    return true;
 }
 void ox_show(Id id,bool visible){
     NSWindow *win=window(id);
@@ -204,7 +207,7 @@ void ox_place(Id id,const int *r,bool overlay){
     win.level=overlay?NSScreenSaverWindowLevel:NSFloatingWindowLevel;
     win.hasShadow=!overlay;
     if(overlay)win.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary;
-    [win setFrame:NSMakeRect(r[0]/s,CGDisplayBounds(CGMainDisplayID()).size.height-(r[1]+r[3])/s,r[2]/s,r[3]/s) display:YES];
+    [win setFrame:ox_appkit_rect(r,s,CGDisplayBounds(CGMainDisplayID()).size.height) display:YES];
     if(overlay)ox_show(id,true);else [win orderFront:nil];
 }
 void ox_style(Id id,uint8_t alpha,bool pass){

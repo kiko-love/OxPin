@@ -189,10 +189,10 @@ Id ox_target(int x,int y,int *r){
     return selected;
 }
 // Access only geometry on the picker thread. No names, values or text cross the bus.
-static bool hit_box(AtspiAccessible *node,int x,int y,int *box) {
+static bool hit_box(AtspiAccessible *node,int x,int y,int *box,AtspiCoordType coords) {
     AtspiComponent *component=atspi_accessible_get_component_iface(node);
     if(!component)return false;
-    AtspiRect *r=atspi_component_get_extents(component,ATSPI_COORD_TYPE_SCREEN,NULL);
+    AtspiRect *r=atspi_component_get_extents(component,coords,NULL);
     g_object_unref(component);
     bool hit=r && r->width>0 && r->height>0 && r->x<=x && r->y<=y &&
              (int64_t)x-r->x<r->width && (int64_t)y-r->y<r->height;
@@ -200,11 +200,11 @@ static bool hit_box(AtspiAccessible *node,int x,int y,int *box) {
     g_free(r);
     return hit;
 }
-static AtspiAccessible *child_at(AtspiAccessible *node,int x,int y,gint64 until) {
+static AtspiAccessible *child_at(AtspiAccessible *node,int x,int y,gint64 until,AtspiCoordType coords) {
     AtspiComponent *component=atspi_accessible_get_component_iface(node);
     AtspiAccessible *child=NULL;
     if(component){
-        child=atspi_component_get_accessible_at_point(component,x,y,ATSPI_COORD_TYPE_SCREEN,NULL);
+        child=atspi_component_get_accessible_at_point(component,x,y,coords,NULL);
         g_object_unref(component);
     }
     if(child && child!=node)return child;
@@ -215,16 +215,13 @@ static AtspiAccessible *child_at(AtspiAccessible *node,int x,int y,gint64 until)
         child=atspi_accessible_get_child_at_index(node,i,NULL);
         if(!child)continue;
         int r[4];
-        if(child!=node && hit_box(child,x,y,r))return child;
+        if(child!=node && hit_box(child,x,y,r,coords))return child;
         g_object_unref(child);
     }
     return NULL;
 }
-int ox_controls(int x,int y,Id window,int *rects,int capacity) {
-    Display *d=display();
-    if(!window || !d || capacity<1)return 0;
-    unsigned long pid=property(d,window,"_NET_WM_PID");
-    if(!pid || pid==(unsigned long)getpid()) return 0;
+static int query_controls(unsigned long pid,int x,int y,int *rects,int capacity,AtspiCoordType coords) {
+    if(!pid || capacity<1 || pid==(unsigned long)getpid()) return 0;
     static bool ready=false;
     if(!ready){
         if(atspi_init()>1)return 0;
@@ -243,9 +240,9 @@ int ox_controls(int x,int y,Id window,int *rects,int capacity) {
             for(int j=frames-1;j>=0 && !hits && g_get_monotonic_time()<until;j--){
                 AtspiAccessible *node=atspi_accessible_get_child_at_index(app,j,NULL);
                 while(node && hits<capacity && g_get_monotonic_time()<until){
-                    if(!hit_box(node,x,y,rects+hits*4))break;
+                    if(!hit_box(node,x,y,rects+hits*4,coords))break;
                     hits++;
-                    AtspiAccessible *next=child_at(node,x,y,until);
+                    AtspiAccessible *next=child_at(node,x,y,until,coords);
                     g_object_unref(node);
                     node=next;
                 }
@@ -256,6 +253,14 @@ int ox_controls(int x,int y,Id window,int *rects,int capacity) {
     }
     g_object_unref(root);
     return hits;
+}
+int ox_controls(int x,int y,Id window,int *rects,int capacity) {
+    Display *d=display();
+    if(!window || !d)return 0;
+    return query_controls(property(d,window,"_NET_WM_PID"),x,y,rects,capacity,ATSPI_COORD_TYPE_SCREEN);
+}
+int ox_window_controls(uint32_t pid,int x,int y,int *rects,int capacity) {
+    return query_controls(pid,x,y,rects,capacity,ATSPI_COORD_TYPE_WINDOW);
 }
 bool ox_advance(Id target,int x,int y,bool horizontal){
     int pt[2],r[4];

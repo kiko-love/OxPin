@@ -51,7 +51,81 @@ fn focused(outputs: &[u8]) -> Option<String> {
         .find(|v| v["focused"] == true && v["active"] == true)?;
     current["name"].as_str().map(str::to_owned)
 }
-fn desktop() -> Result<CaptureFrame, String> {
+// Read this once before the overlay covers the current workspace. Keep only
+// the client PID and geometry. No titles or accessibility text are retained.
+fn layout(
+    tree: &[u8],
+    output: &str,
+    frame: &CaptureFrame,
+) -> Vec<oxpin_native::compositor::Client> {
+    use oxpin_native::compositor::Client;
+    use serde_json::Value;
+    fn rect(v: &Value) -> Option<[i32; 4]> {
+        let i = |key: &str| i32::try_from(v[key].as_i64()?).ok();
+        Some([i("x")?, i("y")?, i("width")?, i("height")?])
+    }
+    fn walk(v: &Value, origin: [i32; 2], scale: [f64; 2], out: &mut Vec<Client>) {
+        for group in ["floating_nodes", "nodes"] {
+            if let Some(children) = v[group].as_array() {
+                for child in children.iter().rev() {
+                    walk(child, origin, scale, out)
+                }
+            }
+        }
+        if v["visible"] != true {
+            return;
+        }
+        let Some(pid) = v["pid"].as_u64().and_then(|p| u32::try_from(p).ok()) else {
+            return;
+        };
+        if pid == std::process::id() || pid == 0 {
+            return;
+        }
+        let Some([x, y, w, h]) = rect(&v["rect"]) else {
+            return;
+        };
+        let [dx, dy, w, h] = rect(&v["window_rect"])
+            .filter(|r| r[2] > 0 && r[3] > 0)
+            .unwrap_or([0, 0, w, h]);
+        let point = |n: i32, d: i32, axis: usize| {
+            ((f64::from(n) + f64::from(d) - f64::from(origin[axis])) * scale[axis]).round() as i32
+        };
+        let rect = [
+            point(x, dx, 0),
+            point(y, dy, 1),
+            (f64::from(w) * scale[0]).round() as i32,
+            (f64::from(h) * scale[1]).round() as i32,
+        ];
+        out.push(Client { pid, rect, scale });
+    }
+    let mut windows = Vec::new();
+    if let Ok(root) = serde_json::from_slice::<Value>(tree)
+        && let Some(node) = root["nodes"].as_array().and_then(|nodes| {
+            nodes
+                .iter()
+                .find(|n| n["type"] == "output" && n["name"] == output)
+        })
+        && let Some([x, y, w, h]) = rect(&node["rect"])
+        && w > 0
+        && h > 0
+    {
+        walk(
+            node,
+            [x, y],
+            [
+                f64::from(frame.width) / f64::from(w),
+                f64::from(frame.height) / f64::from(h),
+            ],
+            &mut windows,
+        );
+    }
+    windows
+}
+
+fn desktop(snapshot: bool) -> Result<CaptureFrame, String> {
+    if snapshot {
+        oxpin_native::compositor::publish(Vec::new());
+    }
     if std::env::var_os("SWAYSOCK").is_some() {
         // Sway focuses the output that receives the launch shortcut. Capture
         // that output alone at native resolution, even on a mixed-scale desk.
@@ -63,7 +137,13 @@ fn desktop() -> Result<CaptureFrame, String> {
                 400_000_000,
             )
         {
-            return png(&data);
+            let frame = png(&data)?;
+            if snapshot
+                && let Some(tree) = query("/usr/bin/swaymsg", &["-r", "-t", "get_tree"], 4_000_000)
+            {
+                oxpin_native::compositor::publish(layout(&tree, &output, &frame));
+            }
+            return Ok(frame);
         }
     }
     let file = oxpin_native::portal_screenshot()
@@ -79,7 +159,7 @@ fn desktop() -> Result<CaptureFrame, String> {
 }
 
 pub(crate) fn capture(region: Option<Screen>) -> Result<(BgraFrame, Screen), CaptureError> {
-    let mut f = desktop().map_err(CaptureError::Desktop)?;
+    let mut f = desktop(region.is_none()).map_err(CaptureError::Desktop)?;
     let full = Screen {
         x: 0,
         y: 0,
@@ -148,6 +228,20 @@ pub fn clipboard_text() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sway_clients_use_the_captured_outputs_offset_and_scale() {
+        let tree=br#"{"nodes":[{"name":"DP-2","type":"output","rect":{"x":-800,"y":32,"width":800,"height":600},"nodes":[
+          {"pid":44,"visible":false}, {"pid":22,"visible":true,"rect":{"x":-750,"y":42,"width":500,"height":400},"window_rect":{"x":2,"y":22,"width":496,"height":376}}]}]}"#;
+        let f = CaptureFrame {
+            width: 1600,
+            height: 1200,
+            rgba: Vec::new(),
+        };
+        let clients = layout(tree, "DP-2", &f);
+        assert_eq!(clients.len(), 1);
+        assert_eq!(clients[0].rect, [104, 64, 992, 752]);
+        assert!(layout(tree, "DP-3", &f).is_empty());
+    }
     #[test]
     fn selects_only_active_focused_output() {
         let list=br#"[{"name":"DP-1","focused":true,"active":false},{"name":"DP-2","active":true,"focused":true}]"#;

@@ -2,6 +2,7 @@
 // Exercise the same capture adapter without requesting or changing TCC permissions.
 #import <AppKit/AppKit.h>
 #import "host.h"
+#import "mac-geometry.h"
 #import <ApplicationServices/ApplicationServices.h>
 #import <unistd.h>
 
@@ -158,6 +159,15 @@ int main(int argc, const char **argv) {
        strcmp(getenv("LAB_RUNNER"),"github-hosted") || !getenv("GITHUB_REPOSITORY") ||
        strcmp(getenv("GITHUB_REPOSITORY"),"kiko-love/OxPin")) return 9;
     @autoreleasepool {
+        const CGRect layouts[]={CGRectMake(-1440,125,1440,900),CGRectMake(12,-1080,1920,1080),
+                                CGRectMake(1728,-244,1512,982),CGRectMake(-250,1117,1280,720)};
+        for(int i=0;i<4;i++)for(int factor=1;factor<=2;factor++){
+            int r[4]; ox_pixels(layouts[i],factor,r);
+            NSRect panel=ox_appkit_rect(r,factor,1117);
+            if(!CGRectEqualToRect(ox_quartz_rect(panel,1117),layouts[i]))return 14;
+            if(r[2]!=factor*layouts[i].size.width || r[1]!=factor*layouts[i].origin.y)return 15;
+        }
+        puts("AppKit geometry passed: 8 simulated positions and scales");
         if (!CGPreflightScreenCaptureAccess()) {
             puts("ScreenCaptureKit not tested: guest lacks recording permission");
             return 0;

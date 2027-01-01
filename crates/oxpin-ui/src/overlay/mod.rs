@@ -265,12 +265,24 @@ impl OverlayWindow {
             .collect();
         #[cfg(unix)]
         if self.picker.requested == Some(at)
-            && regions.len() < 2
             && let Some(pixels) = self.image.as_bytes(0)
             && let Some(hit) = visual::control(at, pixels, self.size)
-            && regions.first().is_none_or(|r| r.w > hit.w && r.h > hit.h)
         {
-            regions.insert(0, hit);
+            let fallback = regions.len() < 2;
+            match regions.first_mut() {
+                // AX may include a focus ring inset even on a borderless NSButton.
+                Some(r)
+                    if r.x.abs_diff(hit.x) <= 2
+                        && r.y.abs_diff(hit.y) <= 2
+                        && (r.x + r.w).abs_diff(hit.x + hit.w) <= 2
+                        && (r.y + r.h).abs_diff(hit.y + hit.h) <= 2 =>
+                {
+                    *r = hit
+                }
+                Some(r) if fallback && r.w > hit.w && r.h > hit.h => regions.insert(0, hit),
+                None => regions.push(hit),
+                _ => {}
+            }
         }
         if regions.len() > 1
             && let Some(pixels) = self.image.as_bytes(0)

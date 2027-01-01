@@ -56,6 +56,16 @@ mod tests {
     }
 }
 
+fn pick(at: [i32; 2]) -> Vec<SnapRect> {
+    #[cfg(target_os = "linux")]
+    if let Some((window, controls)) = oxpin_native::compositor::pick(at) {
+        return hierarchy(at, Some(window), controls);
+    }
+    let target = oxpin_native::target(at);
+    let controls = oxpin_native::controls(at, target.map_or(0, |(id, _)| id));
+    hierarchy(at, target.map(|(_, r)| r), controls)
+}
+
 pub struct RegionDetector;
 impl RegionDetector {
     pub fn cursor_position() -> Option<[i32; 2]> {
@@ -85,9 +95,7 @@ impl RegionDetector {
                     continue;
                 }
                 let now = Instant::now();
-                let target = oxpin_native::target(at);
-                let controls = oxpin_native::controls(at, target.map_or(0, |(id, _)| id));
-                let regions = hierarchy(at, target.map(|(_, r)| r), controls);
+                let regions = pick(at);
                 if metrics {
                     eprintln!(
                         "[oxpin] picker={}us depth={} leaf={:?}",
