@@ -241,8 +241,22 @@ void ox_place(Id id,const int *r,bool overlay){
     win.level=overlay?NSScreenSaverWindowLevel:NSFloatingWindowLevel;
     win.hasShadow=!overlay;
     if(overlay)win.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary;
-    [win setFrame:ox_appkit_rect(r,s,CGDisplayBounds(CGMainDisplayID()).size.height) display:YES];
-    if(overlay){return_focus_on_close(win);ox_show(id,true);}else [win orderFront:nil];
+    NSRect frame=ox_appkit_rect(r,s,CGDisplayBounds(CGMainDisplayID()).size.height);
+    if(!overlay) {
+        [win setFrame:frame display:YES];
+        [win orderFront:nil];
+        return;
+    }
+    // Changing screens sends synchronous backing-scale callbacks. Moving the
+    // hidden panel inside GPUI's update can discard those callbacks, leaving
+    // a 1x pointer mapping on a 2x screen. Finish the update before placement.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if(window(id)!=win)return;
+        return_focus_on_close(win);
+        [win setFrame:frame display:YES];
+        ox_show(id,true);
+        if(getenv("OXPIN_METRICS"))NSLog(@"OxPin panel %@ @%.1fx",NSStringFromRect(win.frame),win.backingScaleFactor);
+    });
 }
 void ox_style(Id id,uint8_t alpha,bool pass){
     NSWindow *win=window(id);win.alphaValue=alpha/255.0;win.ignoresMouseEvents=pass;
