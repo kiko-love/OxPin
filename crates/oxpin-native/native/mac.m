@@ -257,6 +257,26 @@ bool ox_bounds(Id id,int *r){
 // mouse input to our own key panel, in its continuous AppKit coordinate
 // space, including the mouse-up when a drag crosses the screen boundary.
 static NSMapTable<NSWindow *,NSWindow *> *peers;
+static NSMapTable<NSWindow *,NSValue *> *grids;
+// A display hot-unplug can also change the *primary* resolution. Keep
+// ordinary document/settings windows usable after AppKit has settled.
+static void fit_after_display_change(void) {
+    for(NSWindow *win in NSApp.windows){
+        if(!win.visible || win.miniaturized || win.level!=NSNormalWindowLevel ||
+            (win.styleMask&NSWindowStyleMaskFullScreen))continue;
+        NSScreen *screen=win.screen ?: NSScreen.screens.firstObject;
+        if(!screen)continue;
+        NSRect frame=win.frame, area=screen.visibleFrame;
+        if(NSContainsRect(area,frame))continue;
+        if(win.styleMask&NSWindowStyleMaskResizable){
+            frame.size.width=MIN(frame.size.width,area.size.width);
+            frame.size.height=MIN(frame.size.height,area.size.height);
+        }
+        frame.origin.x=MIN(MAX(frame.origin.x,NSMinX(area)),NSMaxX(area)-NSWidth(frame));
+        frame.origin.y=MIN(MAX(frame.origin.y,NSMinY(area)),NSMaxY(area)-NSHeight(frame));
+        [win setFrame:frame display:YES];
+    }
+}
 static void show_peers(NSWindow *owner,BOOL visible){
     for(NSWindow *panel in peers.keyEnumerator){
         if([peers objectForKey:panel]!=owner)continue;
@@ -267,9 +287,9 @@ static NSEvent *relay(NSEvent *event) {
     NSWindow *source=event.window;
     NSWindow *dest=source?[peers objectForKey:source]:nil;
     if(!dest || !dest.visible)return event;
-    int desktop[4];
-    if(!ox_display(desktop))return event;
-    NSRect bounds=ox_appkit_rect(desktop,scale(),CGDisplayBounds(CGMainDisplayID()).size.height);
+    // Match the frozen editor even during display reconfiguration. No
+    // monitor enumeration or AX calls in the pointer event path.
+    NSRect bounds=[grids objectForKey:source].rectValue;
     NSPoint absolute=[source convertPointToScreen:event.locationInWindow];
     NSPoint point=NSMakePoint(absolute.x-NSMinX(bounds),absolute.y-NSMinY(bounds));
     NSView *target=[dest.contentView hitTest:point];
@@ -298,11 +318,24 @@ void ox_peer(Id owner,Id surface,const int *rect) {
     static id monitor;
     if(!monitor){
         peers=[NSMapTable weakToWeakObjectsMapTable];
+        grids=[NSMapTable weakToStrongObjectsMapTable];
+        NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+        [center addObserverForName:NSWindowWillCloseNotification object:nil queue:nil
+            usingBlock:^(NSNotification *note){show_peers(note.object,NO);}];
+        [center addObserverForName:NSApplicationDidChangeScreenParametersNotification object:nil queue:nil
+            usingBlock:^(NSNotification *note){
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,150*NSEC_PER_MSEC),
+                    dispatch_get_main_queue(),^{fit_after_display_change();});
+            }];
         monitor=[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown|NSEventMaskLeftMouseDragged|
            NSEventMaskLeftMouseUp|NSEventMaskRightMouseDown|NSEventMaskRightMouseUp|NSEventMaskMouseMoved|
            NSEventMaskScrollWheel handler:^NSEvent *(NSEvent *event){return relay(event);}];
     }
-    NSRect frame=ox_appkit_rect(rect,scale(),CGDisplayBounds(CGMainDisplayID()).size.height);
+    int desktop[4];
+    if(!ox_display(desktop))return;
+    double primary=CGDisplayBounds(CGMainDisplayID()).size.height;
+    NSRect frame=ox_appkit_rect(rect,scale(),primary);
+    NSRect grid=ox_appkit_rect(desktop,scale(),primary);
     dispatch_async(dispatch_get_main_queue(), ^{
         if(window(owner)!=win||window(surface)!=peer)return;
         peer.styleMask=NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel;
@@ -311,6 +344,7 @@ void ox_peer(Id owner,Id surface,const int *rect) {
         peer.hasShadow=NO;
         peer.acceptsMouseMovedEvents=YES;
         [peers setObject:win forKey:peer];
+        [grids setObject:[NSValue valueWithRect:grid] forKey:peer];
         [peer setFrame:frame display:YES];
         [peer orderFront:nil];
         [win makeKeyWindow];

@@ -96,7 +96,9 @@ test "$x" -lt 0
 test -s dist/macos-cross-1x.png
 test -s dist/macos-cross-2x.png
 kill "$second"
+wait "$second" || true
 sleep 3
+/usr/sbin/screencapture -x -m "dist/macos-restored.png"
 "$RUNNER_TEMP/oxpin-probe" "$pid"
 test -s dist/macos-retina.png
 kill -0 "$pid"
