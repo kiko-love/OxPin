@@ -1,8 +1,10 @@
 #Requires -Version 7
 # Deterministic, separate from OCR's development labels. No user data.
+[CmdletBinding()]
+param([string]$Output = (Join-Path $PWD 'target/form-corpus'), [switch]$CjkFont)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
-$dir=Join-Path $PWD 'target/form-corpus'
+$dir=$Output
 [void][IO.Directory]::CreateDirectory($dir)
 $rand=[Random]::new(850491)
 foreach($n in 0..199){
@@ -14,6 +16,11 @@ foreach($n in 0..199){
     $g.Clear([Drawing.Color]::White)
     $g.TextRenderingHint=[Drawing.Text.TextRenderingHint]::AntiAliasGridFit
     $font=[Drawing.Font]::new(@('Segoe UI','Arial')[$n%2],(17+$rand.Next(0,5)),[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Pixel)
+    $han=$null
+    if ($kind -eq 4 -and $CjkFont) {
+        $han=[Drawing.Font]::new('Microsoft YaHei UI',$font.Size,[Drawing.FontStyle]::Regular,[Drawing.GraphicsUnit]::Pixel)
+        if ($han.FontFamily.GetName(1033) -ne 'Microsoft YaHei UI') { throw 'Missing Chinese font' }
+    }
     $pen=[Drawing.Pen]::new([Drawing.Color]::FromArgb(135,151,169),1)
     if($kind -ne 1){
         foreach($i in 0..3){
@@ -31,9 +38,11 @@ foreach($n in 0..199){
     foreach($j in 0..8){
         $a=20+($j%3)*$width
         $b=15+[Math]::Floor($j/3)*$rh
-        $g.DrawString($labels[$j],$font,[Drawing.Brushes]::Black,[float]$a,[float]$b)
+        $face=if ($han -and $labels[$j] -match '[\u3400-\u9fff]') {$han} else {$font}
+        $g.DrawString($labels[$j],$face,[Drawing.Brushes]::Black,[float]$a,[float]$b)
     }
     $bmp.Save("$dir/$n.png",[Drawing.Imaging.ImageFormat]::Png)
     [IO.File]::WriteAllLines("$dir/$n.txt",[string[]]$labels)
+    if ($han) {$han.Dispose()}
     $font.Dispose(); $pen.Dispose(); $g.Dispose(); $bmp.Dispose()
 }

@@ -17,6 +17,7 @@ if ($LASTEXITCODE) { throw 'Lab build failed' }
 ./scripts/New-OcrSamples.ps1
 ./scripts/New-MixedSamples.ps1
 ./scripts/New-FormSamples.ps1
+./scripts/New-FormSamples.ps1 -CjkFont -Output target/form-cjk
 ./scripts/Get-OcrModel.ps1
 $env:OXPIN_OCR_FIXTURES=(Resolve-Path target/ocr-fixtures).Path
 $env:OXPIN_OCR_MIXED=(Resolve-Path target/ocr-mixed).Path
@@ -53,6 +54,15 @@ try {
             }
         }
     }
+    foreach($dataset in 'form-corpus','form-cjk') {
+        foreach($i in 4,9){
+            Copy-Item "target/$dataset/$i.png" "dist/probes/$dataset-$i.png"
+        }
+    }
+    Write-Host 'Explicit CJK font alongside the original fallback-font samples'
+    $env:OXPIN_FORMS=(Resolve-Path target/form-cjk).Path
+    & $bins['forms'] --ignored --exact forms --test-threads=1 --nocapture
+    if($LASTEXITCODE){$failures+='CJK forms'}
     Write-Host "Opt-in tests executed $total, failed $($failures.Count)"
     if($failures.Count -or $total -lt 18){throw "Probe failures $failures"}
 } finally {
