@@ -30,7 +30,7 @@ impl OverlayWindow {
             return;
         }
         self.barcode = code;
-        let scale = w.scale_factor();
+        let scale = self.frame_scale(w);
         if self.selection.is_none()
             && let Some(hit) = self.picker.current()
         {

@@ -161,7 +161,7 @@ impl Render for Tools {
         let wide = self.owner.upgrade().is_some_and(|view| {
             let view = view.read(cx);
             view.selection.is_some_and(|r| {
-                view.selection_viewport(r, window.scale_factor()).width() >= WIDTH + 12.
+                view.selection_viewport(r, view.frame_scale(window)).width() >= WIDTH + 12.
             })
         });
         let action = |id: &'static str, icon, caption: &'static str| {
@@ -249,7 +249,10 @@ impl Render for Tools {
                     .on_click(cx.listener(|this, _, w, cx| {
                         let style = this.brush(cx).1;
                         let owner = this.owner.clone();
-                        let scale = w.scale_factor();
+                        let Some(v) = owner.upgrade() else {
+                            return;
+                        };
+                        let scale = v.read(cx).frame_scale(w);
                         cx.defer(move |cx| {
                             let _ = owner.update(cx, |ov, cx| ov.apply_style(style, scale, cx));
                         });
@@ -285,7 +288,7 @@ impl Render for Tools {
                     .tooltip(tip)
                     .disabled(!enabled)
                     .on_click(move |_, w, cx| {
-                        let _ = owner.update(cx, |ov, cx| ov.history(redo, w.scale_factor(), cx));
+                        let _ = owner.update(cx, |ov, cx| ov.history(redo, ov.frame_scale(w), cx));
                     }),
             );
         }

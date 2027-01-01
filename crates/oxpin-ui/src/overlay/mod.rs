@@ -7,6 +7,8 @@ pub(crate) use editor::render_image;
 mod ocr;
 mod selection;
 mod toolbar;
+#[cfg(any(unix, test))]
+mod visual;
 
 use crate::{CaptureTiming, Finish, theme};
 use gpui_kit::*;
@@ -98,6 +100,19 @@ pub(super) struct OverlayWindow {
 }
 
 impl OverlayWindow {
+    /// Wayland may grant a combined portal image or a buffer at a fractional
+    /// output scale. Fit it without stretching and always export original pixels.
+    pub(super) fn frame_scale(&self, w: &Window) -> f32 {
+        if oxpin_capture::is_wayland() {
+            let v = w.viewport_size();
+            let (width, height) = (f32::from(v.width), f32::from(v.height));
+            if width > 0. && height > 0. {
+                return (self.size.0 as f32 / width).max(self.size.1 as f32 / height);
+            }
+        }
+        w.scale_factor()
+    }
+
     pub fn new(
         frame: BgraFrame,
         finish_tx: Finish,
@@ -149,7 +164,7 @@ impl OverlayWindow {
             previous_frame: None,
             metrics: std::env::var_os("OXPIN_METRICS").map(|_| Vec::with_capacity(512)),
         };
-        let scale = window.scale_factor();
+        let scale = view.frame_scale(window);
         let pos = timing
             .cursor
             .map(|p| timing.desktop.local(p))
@@ -168,7 +183,7 @@ impl OverlayWindow {
     pub(super) fn start_pin_editor(&mut self, r: SnapRect, w: &mut Window, cx: &mut Context<Self>) {
         self.edit.pin_editor = true;
         self.install_tools(w, cx);
-        self.select(r.rect(w.scale_factor()), w.scale_factor(), cx)
+        self.select(r.rect(self.frame_scale(w)), self.frame_scale(w), cx)
     }
     pub(super) fn connect(
         &mut self,
@@ -190,7 +205,7 @@ impl OverlayWindow {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let scale = w.scale_factor();
+        let scale = self.frame_scale(w);
         let rect = self
             .selected_rect(scale)
             .map(|r| r.desktop(self.edit.desktop));
@@ -248,6 +263,15 @@ impl OverlayWindow {
             .into_iter()
             .map(|r| r.from_desktop(bounds))
             .collect();
+        #[cfg(unix)]
+        if self.picker.requested == Some(at)
+            && regions.len() < 2
+            && let Some(pixels) = self.image.as_bytes(0)
+            && let Some(hit) = visual::control(at, pixels, self.size)
+            && regions.first().is_none_or(|r| r.w > hit.w && r.h > hit.h)
+        {
+            regions.insert(0, hit);
+        }
         if regions.len() > 1
             && let Some(pixels) = self.image.as_bytes(0)
         {
@@ -295,7 +319,7 @@ impl OverlayWindow {
 
     fn translate(&mut self, w: &mut Window) {
         if let Some(r) = self.selection {
-            let (x, y, _, _) = r.to_physical(w.scale_factor(), self.size.0, self.size.1);
+            let (x, y, _, _) = r.to_physical(self.frame_scale(w), self.size.0, self.size.1);
             let at = self.edit.desktop.global([x, y]);
             self.finish(FinishAction::Translate(at), w);
         }
@@ -338,7 +362,7 @@ impl OverlayWindow {
             cx.stop_propagation();
             return;
         }
-        let s = w.scale_factor();
+        let s = self.frame_scale(w);
         if (self.edit.drag.is_some() || self.active.is_some() || self.origin.is_some())
             && key.key != "escape"
         {
@@ -417,7 +441,7 @@ impl OverlayWindow {
             && let Some(hit) = self.picker.current()
         {
             self.install_tools(w, cx);
-            self.select(hit.rect(w.scale_factor()), w.scale_factor(), cx);
+            self.select(hit.rect(self.frame_scale(w)), self.frame_scale(w), cx);
         }
         self.finish(FinishAction::Pin, w);
     }
@@ -451,7 +475,7 @@ impl OverlayWindow {
         if self.ocr.is_some() || self.edit.draft.is_some() {
             return;
         }
-        let s = w.scale_factor();
+        let s = self.frame_scale(w);
         self.update_cursor(editor::physical(e.position, s), s, cx);
         if self.drag_to(e.position, s, cx) {
             return;
@@ -459,15 +483,15 @@ impl OverlayWindow {
         if self.edit.picking || self.selection.is_none() {
             cx.notify()
         }
-        if self.origin.is_some() || self.sample(e.position, w.scale_factor(), false) {
+        if self.origin.is_some() || self.sample(e.position, self.frame_scale(w), false) {
             cx.notify();
         } else if self.selection.is_none() {
-            self.request_snap(e.position, w.scale_factor());
+            self.request_snap(e.position, self.frame_scale(w));
         }
     }
 
     fn on_up(&mut self, e: &MouseUpEvent, w: &mut Window, cx: &mut Context<Self>) {
-        let scale = w.scale_factor();
+        let scale = self.frame_scale(w);
         if self.origin.is_some() || matches!(self.edit.drag, Some(geometry::Drag::Frame { .. })) {
             self.edit.release = Some(editor::physical(e.position, scale));
         }
@@ -531,7 +555,7 @@ impl OverlayWindow {
 
     fn long(&mut self, horizontal: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(r) = self.selection else { return };
-        let (x, y, width, height) = r.to_physical(w.scale_factor(), self.size.0, self.size.1);
+        let (x, y, width, height) = r.to_physical(self.frame_scale(w), self.size.0, self.size.1);
         if self.edit.pin_editor
             || !self.strokes.is_empty()
             || width.min(height) < 32
@@ -560,9 +584,9 @@ impl OverlayWindow {
     }
 
     fn finish(&mut self, action: FinishAction, window: &mut Window) {
-        self.remember(window.scale_factor());
+        self.remember(self.frame_scale(window));
         if let Some(r) = self.selection.take() {
-            let (x, y, w, h) = r.to_physical(window.scale_factor(), self.size.0, self.size.1);
+            let (x, y, w, h) = r.to_physical(self.frame_scale(window), self.size.0, self.size.1);
             (self.finish_tx)(FinishSelection {
                 x,
                 y,
@@ -595,7 +619,7 @@ fn outline(r: SelRect, scale: f32, width: f32, height: f32) -> Div {
 
 impl Render for OverlayWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let scale = window.scale_factor();
+        let scale = self.frame_scale(window);
         let viewport = window.viewport_size();
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
         #[cfg(windows)]
@@ -641,7 +665,8 @@ impl Render for OverlayWindow {
             .child(
                 img(self.image.clone())
                     .object_fit(ObjectFit::Fill)
-                    .size_full(),
+                    .w(px(self.size.0 as f32 / scale))
+                    .h(px(self.size.1 as f32 / scale)),
             );
         let current = self.selection.or_else(|| {
             self.origin.map(|origin| {

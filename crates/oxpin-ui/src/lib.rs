@@ -143,7 +143,9 @@ async fn prepare(
     place: PlaceOverlay,
 ) -> Option<(AnyWindowHandle, Entity<Surface>)> {
     let request = cx.update(|cx| {
-        let display = cx.primary_display()?;
+        let display = cx
+            .primary_display()
+            .or_else(|| cx.displays().into_iter().next())?;
         let mut options = overlay::overlay_window_options(display.bounds());
         if oxpin_capture::is_wayland() {
             options.show = true;
@@ -422,8 +424,9 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 pins.suspend(false, cx);
                                 screen_handle = None;
                             }
-                            #[cfg(windows)]
-                            if surface.is_none() {
+                            // A hidden GPUI surface is safe on Win32, AppKit and X11.
+                            // Wayland fullscreen negotiation must follow an explicit action.
+                            if !oxpin_capture::is_wayland() && surface.is_none() {
                                 surface = prepare(cx, channels.place_overlay).await;
                             }
                         }
@@ -551,7 +554,7 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                     view.connect(channels.events.clone(), displays);
                                     if let Some((rect, items)) = pin_rect {
                                         view.start_pin_editor(rect, window, cx);
-                                        view.restore_items(items, window.scale_factor(), cx);
+                                        view.restore_items(items, view.frame_scale(window), cx);
                                     } else if let Some((_, at, regions)) = early {
                                         view.set_snap(at, regions, cx);
                                     }

@@ -263,7 +263,7 @@ impl OverlayWindow {
             if let Some(i) = draft.index {
                 self.checkpoint();
                 self.strokes[i].item.label = label;
-                self.changed(w.scale_factor(), cx)
+                self.changed(self.frame_scale(w), cx)
             } else {
                 self.push_item(
                     Annotation {
@@ -273,7 +273,7 @@ impl OverlayWindow {
                         points: vec![draft.at],
                         style: draft.style,
                     },
-                    w.scale_factor(),
+                    self.frame_scale(w),
                     cx,
                 )
             }
@@ -291,7 +291,7 @@ impl OverlayWindow {
         }
         self.previous_frame = None;
         w.focus(&self.focus, cx);
-        let s = w.scale_factor();
+        let s = self.frame_scale(w);
         let at = physical(e.position, s);
         self.edit.cursor = Some(at);
         if self.edit.picking {
@@ -505,7 +505,7 @@ impl OverlayWindow {
     pub(super) fn recall(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(last) = LAST.get() {
             let r = last.from_desktop(self.edit.desktop).fit(self.size);
-            let s = w.scale_factor();
+            let s = self.frame_scale(w);
             if self.selection.is_none() {
                 self.install_tools(w, cx);
                 self.select(r.rect(s), s, cx)
@@ -536,7 +536,7 @@ impl OverlayWindow {
         } else if self.edit.selected.take().is_some() {
             self.refresh_undo(cx)
         } else if !self.strokes.is_empty() {
-            self.history(false, w.scale_factor(), cx)
+            self.history(false, self.frame_scale(w), cx)
         } else if self.selection.is_some() && !self.edit.pin_editor {
             self.selection = None;
             self.edit = Edit {
@@ -545,7 +545,7 @@ impl OverlayWindow {
                 displays: std::mem::take(&mut self.edit.displays),
                 ..Default::default()
             };
-            self.request_snap(w.mouse_position(), w.scale_factor())
+            self.request_snap(w.mouse_position(), self.frame_scale(w))
         } else {
             // The right button is already up. Retire the visible surface
             // before GPUI releases the textures and the next window is prepared.

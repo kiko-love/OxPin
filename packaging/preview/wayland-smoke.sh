@@ -7,7 +7,7 @@ export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman
 export WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER_ALLOW_SOFTWARE=1
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway XDG_RUNTIME_DIR="$RUNNER_TEMP/oxpin-wl"
 mkdir -pm700 "$XDG_RUNTIME_DIR"
-export OXPIN_METRICS=1
+export OXPIN_METRICS=1 RUST_BACKTRACE=1
 cat >"$XDG_RUNTIME_DIR/config" <<'EOF'
 xwayland disable
 default_border none
@@ -39,7 +39,12 @@ seat set 1370 124
 sleep .3
 grim -o HEADLESS-2 "$RUNNER_TEMP/wl-original.png"
 wtype -k F1
-sleep 2
+for _ in {1..80}; do
+    grep -q 'capture=' "$RUNNER_TEMP/wayland.log" && break
+    sleep .1
+done
+sleep .3
+swaymsg -t get_seats -r |jq -c '.[]|{name,capabilities}'
 swaymsg -t get_tree -r | jq -c '..|objects|select(.pid?)|{name,rect,focused}'
 seat set 1370 124
 seat press button1

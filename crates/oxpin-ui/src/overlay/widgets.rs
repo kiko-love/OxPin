@@ -124,7 +124,7 @@ impl OverlayWindow {
             "escape" => self.edit.precise = false,
             "enter" => {
                 if let Some([width, height]) = dimensions(&self.edit.dimensions, self.size)
-                    && let Some(r) = self.selected_rect(w.scale_factor())
+                    && let Some(r) = self.selected_rect(self.frame_scale(w))
                 {
                     self.change_selection(
                         SnapRect {
@@ -133,7 +133,7 @@ impl OverlayWindow {
                             ..r
                         }
                         .fit(self.size),
-                        w.scale_factor(),
+                        self.frame_scale(w),
                         true,
                         cx,
                     );
@@ -180,8 +180,8 @@ impl OverlayWindow {
         let p = self
             .edit
             .cursor
-            .unwrap_or_else(|| editor::physical(w.mouse_position(), w.scale_factor()));
-        if let Some(color) = self.pixel(p[0], p[1], w.scale_factor()) {
+            .unwrap_or_else(|| editor::physical(w.mouse_position(), self.frame_scale(w)));
+        if let Some(color) = self.pixel(p[0], p[1], self.frame_scale(w)) {
             cx.write_to_clipboard(ClipboardItem::new_string(format!("#{color:06X}")));
             if self.selection.is_none() {
                 w.remove_window()
@@ -318,7 +318,7 @@ impl OverlayWindow {
         if any { surface.child(labels) } else { surface }
     }
     pub(super) fn widgets(&self, mut root: Div, w: &Window, cx: &Context<Self>) -> Div {
-        let s = w.scale_factor();
+        let s = self.frame_scale(w);
         if self.ocr.is_some() || self.active.is_some() {
             return root;
         }

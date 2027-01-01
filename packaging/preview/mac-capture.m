@@ -2,6 +2,7 @@
 // Exercise the same capture adapter without requesting or changing TCC permissions.
 #import <AppKit/AppKit.h>
 #import "host.h"
+#import <ApplicationServices/ApplicationServices.h>
 #import <unistd.h>
 
 static void key(CGKeyCode code, CGEventFlags flags) {
@@ -99,6 +100,40 @@ static int selection(pid_t pid) {
     return 6;
 }
 
+static int control(const char **argv) {
+    if (!CGPreflightPostEventAccess())return 11;
+    int x=atoi(argv[2]),y=atoi(argv[3]),w=atoi(argv[4]),h=atoi(argv[5]);
+    int mx=x+w/2,my=y+h/2;
+    printf("AppKit button %d %d %d %d, AX trusted=%d\n",x,y,w,h,AXIsProcessTrusted());
+    NSInteger before=NSPasteboard.generalPasteboard.changeCount;
+    mouse(kCGEventMouseMoved,mx,my);
+    key(122,kCGEventFlagMaskSecondaryFn);
+    sleep(1);
+    // Move under the visible overlay to exercise the owning application's tree.
+    mouse(kCGEventMouseMoved,mx-12,my);
+    mouse(kCGEventMouseMoved,mx,my);
+    usleep(400000);
+    NSTask *picture=[NSTask new];
+    picture.executableURL=[NSURL fileURLWithPath:@"/usr/sbin/screencapture"];
+    picture.arguments=@[@"-x",@"-m",@"dist/macos-controls.png"];
+    if ([picture launchAndReturnError:nil]) [picture waitUntilExit];
+    mouse(kCGEventLeftMouseDown,mx,my);
+    mouse(kCGEventLeftMouseUp,mx,my);
+    usleep(400000);
+    key(8,kCGEventFlagMaskCommand);
+    for(int i=0;i<30;i++){
+        usleep(100000);
+        NSPasteboard *board=NSPasteboard.generalPasteboard;
+        if(board.changeCount==before)continue;
+        NSData *png=[board dataForType:NSPasteboardTypePNG] ?: [board dataForType:NSPasteboardTypeTIFF];
+        if (!png)continue;
+        NSBitmapImageRep *image=[NSBitmapImageRep imageRepWithData:png];
+        printf("AppKit click clipboard: %ld x %ld\n",(long)image.pixelsWide,(long)image.pixelsHigh);
+        return image.pixelsWide==w && image.pixelsHigh==h ? 0:12;
+    }
+    return 13;
+}
+
 static int probe(void) {
     @autoreleasepool {
         int r[4];
@@ -119,7 +154,7 @@ static int probe(void) {
 }
 
 int main(int argc, const char **argv) {
-    if(argc!=2 || atoi(argv[1])<=1 || !getenv("LAB_RUNNER") ||
+    if((argc!=2 && argc!=6) || atoi(argv[1])<=1 || !getenv("LAB_RUNNER") ||
        strcmp(getenv("LAB_RUNNER"),"github-hosted") || !getenv("GITHUB_REPOSITORY") ||
        strcmp(getenv("GITHUB_REPOSITORY"),"kiko-love/OxPin")) return 9;
     @autoreleasepool {
@@ -129,6 +164,7 @@ int main(int argc, const char **argv) {
         }
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             @autoreleasepool {
+                if(argc==6)exit(control(argv));
                 int result=probe();
                 exit(result ? result : selection(atoi(argv[1])));
             }

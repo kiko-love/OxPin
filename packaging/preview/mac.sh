@@ -63,8 +63,15 @@ print("Visible OxPin settings window confirmed")
 SWIFT
 if /usr/sbin/screencapture -x -m "dist/macos-settings.png"; then sips -g pixelWidth dist/macos-settings.png; else echo 'No screen recording access in this guest'; fi
 clang -fobjc-arc -fblocks -Icrates/oxpin-native/native packaging/preview/mac-capture.m \
-    crates/oxpin-native/native/mac.m -framework AppKit -framework CoreGraphics \
+    crates/oxpin-native/native/mac.m -framework AppKit -framework ApplicationServices -framework CoreGraphics \
     -framework ScreenCaptureKit -framework Vision -framework Security -o "$RUNNER_TEMP/oxpin-probe"
 "$RUNNER_TEMP/oxpin-probe" "$pid"
+clang -fobjc-arc packaging/preview/mac-controls.m -framework AppKit -framework QuartzCore -o "$RUNNER_TEMP/harbor"
+"$RUNNER_TEMP/harbor" > "$RUNNER_TEMP/button-rect" &
+fixture=$!
+sleep 2
+read -r x y w h < "$RUNNER_TEMP/button-rect"
+"$RUNNER_TEMP/oxpin-probe" "$pid" "$x" "$y" "$w" "$h"
+kill "$fixture"
 kill -0 "$pid"
 echo 'Installed app bundle launched'
