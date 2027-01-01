@@ -87,6 +87,7 @@ sleep 6
 kill -0 "$second"
 read -r x y w h < "$RUNNER_TEMP/second-rect"
 test "$x" -lt 0
+/usr/sbin/screencapture -x -D 2 "dist/macos-retina-source.png"
 "$RUNNER_TEMP/oxpin-probe" "$pid" --retina
 "$RUNNER_TEMP/oxpin-probe" "$pid" "$x" "$y" "$w" "$h"
 kill "$second"

@@ -52,6 +52,16 @@ static int selection(pid_t pid, bool secondary) {
     const int width = (int)round(420*scale)+1, height = (int)round(280*scale)+1;
     NSMutableData *expected = [NSMutableData dataWithLength:(size_t)width*height*4];
     if (!ox_capture(lround(left*scale),lround(top*scale),width,height,expected.mutableBytes)) return 7;
+    if(secondary){
+        const uint8_t *p=expected.bytes;
+        size_t paper=0,ink=0;
+        for(size_t i=0;i<expected.length;i+=4){
+            if(p[i]>235 && p[i+1]>235 && p[i+2]>235)paper++;
+            if(p[i+2]<100 && p[i]>p[i+2]+15)ink++;
+        }
+        printf("Retina document content: %zu paper and %zu ink pixels\n",paper,ink);
+        if(paper<50000 || ink<1200)return 28;
+    }
     key(122, kCGEventFlagMaskSecondaryFn); // F1
     bool overlay=false;
     for (int i=0;i<40 && !overlay;i++) {

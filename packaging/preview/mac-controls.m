@@ -41,6 +41,15 @@ int main(int argc, const char **argv) {
         [box.contentView addSubview:button];
         [window makeKeyAndOrderFront:nil];
         [app activateIgnoringOtherApps:YES];
+        if(argc==2) {
+            // AppKit may constrain the initial content rect to the launch
+            // screen. Position again after the window has a backing store.
+            [window setFrameOrigin:frame.origin];
+            [window display];
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+            NSLog(@"Document %@, backing %.1fx",NSStringFromRect(window.frame),window.backingScaleFactor);
+            if(NSMaxX(window.frame)>0 || window.backingScaleFactor!=2)exit(27);
+        }
         NSRect r=[window convertRectToScreen:[button convertRect:button.bounds toView:nil]];
         printf("%.0f %.0f %.0f %.0f\n", NSMinX(r),NSHeight(NSScreen.screens.firstObject.frame)-NSMaxY(r),NSWidth(r),NSHeight(r));
         fflush(stdout);
