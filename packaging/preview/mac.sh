@@ -35,7 +35,14 @@ codesign --force --sign - "$app"
 codesign --verify --deep --strict --verbose "$app"
 ln -s /Applications "$work/Applications"
 hdiutil create -volname 'OxPin Preview' -srcfolder "$work" -format UDZO -ov "dist/$name.dmg"
-hdiutil verify "dist/$name.dmg"
+# Disk Arbitration may still hold the newly created image. Retry only a
+# transient lock, and require verification before mounting in every case.
+for attempt in 1 2 3; do
+    if hdiutil verify "dist/$name.dmg" 2>"$RUNNER_TEMP/verify.log"; then break; fi
+    cat "$RUNNER_TEMP/verify.log" >&2
+    if [[ $attempt == 3 ]] || ! grep -q 'Resource temporarily unavailable' "$RUNNER_TEMP/verify.log"; then exit 1; fi
+    sleep "$attempt"
+done
 (cd dist && shasum -a 256 "$name.dmg" > "$name.dmg.sha256")
 mount="$RUNNER_TEMP/volume"
 hdiutil attach "dist/$name.dmg" -nobrowse -readonly -mountpoint "$mount"

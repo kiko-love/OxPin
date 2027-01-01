@@ -7,7 +7,12 @@ fn forms() {
     let mut complete = [0; 5];
     let mut cells = [0; 5];
     let mut found = [0; 5];
+    let mixed_only = std::env::var_os("OXPIN_MIXED_ONLY").is_some();
+    let start = std::time::Instant::now();
     for n in 0..200 {
+        if mixed_only && n % 5 != 4 {
+            continue;
+        }
         let image = image::open(dir.join(format!("{n}.png")))
             .unwrap()
             .into_rgba8();
@@ -37,7 +42,7 @@ fn forms() {
         cells[k] += matched;
         found[k] += usize::from(shape);
         complete[k] += usize::from(shape && matched == 9);
-        if n < 10 && matched < 9 {
+        if (n < 10 || (k == 4 && n < 45)) && matched < 9 {
             eprintln!(
                 "FORM-EXAMPLE {n} {}",
                 sheet.text(true, None, None).replace('\n', " ")
@@ -48,10 +53,18 @@ fn forms() {
         .iter()
         .enumerate()
     {
+        if mixed_only && k != 4 {
+            continue;
+        }
         eprintln!(
             "FORMS {label} layout={} exact={} cells={} total=40",
             found[k], complete[k], cells[k]
         );
+    }
+    eprintln!("Form evaluation elapsed {:?}", start.elapsed());
+    if mixed_only {
+        assert!(found[4] >= 38, "mixed table geometry");
+        return;
     }
     assert!(found[0] >= 38, "grid geometry");
     assert!(complete[0] >= 36, "exact grid including numbers");
