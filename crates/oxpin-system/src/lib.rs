@@ -41,4 +41,4 @@ mod desktop;
 #[cfg(unix)]
 pub use desktop::*;
 #[cfg(target_os = "macos")]
-pub use oxpin_native::window_id;
+pub use oxpin_native::{mirror_overlay, window_id};

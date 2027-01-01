@@ -5,6 +5,8 @@ mod geometry;
 mod widgets;
 pub(crate) use editor::render_image;
 mod ocr;
+#[cfg(target_os = "macos")]
+mod screens;
 mod selection;
 mod toolbar;
 #[cfg(any(unix, test))]
@@ -130,6 +132,8 @@ impl OverlayWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        #[cfg(target_os = "macos")]
+        screens::attach(window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let size = (frame.width, frame.height);
@@ -643,6 +647,12 @@ impl Render for OverlayWindow {
         let scale = self.frame_scale(window);
         let viewport = window.viewport_size();
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
+        #[cfg(target_os = "macos")]
+        let (width, height) = if self.edit.displays.len() > 1 {
+            (self.size.0 as f32 / scale, self.size.1 as f32 / scale)
+        } else {
+            (width, height)
+        };
         #[cfg(windows)]
         if self.first.is_some() && self.quick_text {
             // WinML and the initial swapchain contend on cold Windows VMs.
@@ -692,6 +702,12 @@ impl Render for OverlayWindow {
         let current = self.selection.or_else(|| {
             self.origin.map(|origin| {
                 let p = window.mouse_position();
+                #[cfg(target_os = "macos")]
+                let p = self
+                    .edit
+                    .cursor
+                    .map(|[x, y]| point(px(x as f32 / scale), px(y as f32 / scale)))
+                    .unwrap_or(p);
                 SelRect::from_drag(origin, (f32::from(p.x), f32::from(p.y)), scale)
                     .clipped(width, height)
             })

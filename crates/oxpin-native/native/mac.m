@@ -252,10 +252,76 @@ bool ox_bounds(Id id,int *r){
     pixel_rect(ox_quartz_rect(win.frame, CGDisplayBounds(CGMainDisplayID()).size.height),r);
     return true;
 }
+// With per-display Spaces the window server clips a spanning window to
+// one display. Extra GPUI surfaces paint the other portions. Route only
+// mouse input to our own key panel, in its continuous AppKit coordinate
+// space, including the mouse-up when a drag crosses the screen boundary.
+static NSMapTable<NSWindow *,NSWindow *> *peers;
+static void show_peers(NSWindow *owner,BOOL visible){
+    for(NSWindow *panel in peers.keyEnumerator){
+        if([peers objectForKey:panel]!=owner)continue;
+        if(visible)[panel orderFront:nil];else [panel orderOut:nil];
+    }
+}
+static NSEvent *relay(NSEvent *event) {
+    NSWindow *source=event.window;
+    NSWindow *dest=source?[peers objectForKey:source]:nil;
+    if(!dest || !dest.visible)return event;
+    int desktop[4];
+    if(!ox_display(desktop))return event;
+    NSRect bounds=ox_appkit_rect(desktop,scale(),CGDisplayBounds(CGMainDisplayID()).size.height);
+    NSPoint absolute=[source convertPointToScreen:event.locationInWindow];
+    NSPoint point=NSMakePoint(absolute.x-NSMinX(bounds),absolute.y-NSMinY(bounds));
+    NSView *target=[dest.contentView hitTest:point];
+    if(!target || target==dest.contentView)target=dest.contentView.subviews.lastObject;
+    if(!target)return event;
+    if(getenv("OXPIN_METRICS") && event.type==NSEventTypeLeftMouseDown)
+        NSLog(@"Overlay press %@ view %@",NSStringFromPoint(point),NSStringFromClass(target.class));
+    if(event.type==NSEventTypeScrollWheel){[target scrollWheel:event];return nil;}
+    NSEvent *local=[NSEvent mouseEventWithType:event.type location:point modifierFlags:event.modifierFlags
+        timestamp:event.timestamp windowNumber:dest.windowNumber context:nil eventNumber:event.eventNumber
+        clickCount:event.type==NSEventTypeMouseMoved?0:event.clickCount pressure:event.pressure];
+    switch(event.type){
+        case NSEventTypeLeftMouseDown: [target mouseDown:local];break;
+        case NSEventTypeLeftMouseDragged: [target mouseDragged:local];break;
+        case NSEventTypeLeftMouseUp: [target mouseUp:local];break;
+        case NSEventTypeRightMouseDown: [target rightMouseDown:local];break;
+        case NSEventTypeRightMouseUp: [target rightMouseUp:local];break;
+        case NSEventTypeMouseMoved: [target mouseMoved:local];break;
+        default: return event;
+    }
+    return nil;
+}
+void ox_peer(Id owner,Id surface,const int *rect) {
+    NSWindow *win=window(owner),*peer=window(surface);
+    if(!win || !peer || peer==win)return;
+    static id monitor;
+    if(!monitor){
+        peers=[NSMapTable weakToWeakObjectsMapTable];
+        monitor=[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown|NSEventMaskLeftMouseDragged|
+           NSEventMaskLeftMouseUp|NSEventMaskRightMouseDown|NSEventMaskRightMouseUp|NSEventMaskMouseMoved|
+           NSEventMaskScrollWheel handler:^NSEvent *(NSEvent *event){return relay(event);}];
+    }
+    NSRect frame=ox_appkit_rect(rect,scale(),CGDisplayBounds(CGMainDisplayID()).size.height);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if(window(owner)!=win||window(surface)!=peer)return;
+        peer.styleMask=NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel;
+        peer.level=NSScreenSaverWindowLevel+1;
+        peer.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary;
+        peer.hasShadow=NO;
+        peer.acceptsMouseMovedEvents=YES;
+        [peers setObject:win forKey:peer];
+        [peer setFrame:frame display:YES];
+        [peer orderFront:nil];
+        [win makeKeyWindow];
+        if(getenv("OXPIN_METRICS"))NSLog(@"Overlay tile %@ owner %@",NSStringFromRect(peer.frame),NSStringFromRect(win.frame));
+    });
+}
 void ox_show(Id id,bool visible){
     NSWindow *win=window(id);
     if(visible){[NSApp activateIgnoringOtherApps:YES];[win makeKeyAndOrderFront:nil];}
     else [win orderOut:nil];
+    show_peers(win,visible);
 }
 // Activating a screenshot window must not bring the settings window in
 // front of the user's document once the overlay is dismissed.

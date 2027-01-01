@@ -21,6 +21,8 @@ unsafe extern "C" {
     fn ox_begin_capture();
     #[cfg(target_os = "macos")]
     fn ox_density() -> f32;
+    #[cfg(target_os = "macos")]
+    fn ox_peer(owner: isize, surface: isize, rect: *const i32);
     fn ox_monitors(rects: *mut i32, capacity: i32) -> i32;
     fn ox_controls(x: i32, y: i32, window: isize, rects: *mut i32, capacity: i32) -> i32;
     fn ox_display(bounds: *mut i32) -> bool;
@@ -82,6 +84,11 @@ pub fn controls([x, y]: [i32; 2], window: isize) -> Vec<[i32; 4]> {
     out[..n.clamp(0, 20) as usize].to_vec()
 }
 
+#[cfg(target_os = "macos")]
+pub fn mirror_overlay(owner: isize, surface: isize, rect: [i32; 4]) {
+    // SAFETY: called on the AppKit thread, which copies the rectangle before return.
+    unsafe { ox_peer(owner, surface, rect.as_ptr()) }
+}
 #[cfg(target_os = "macos")]
 pub fn capture_density() -> f32 {
     // SAFETY: atomic scalar from the frozen capture grid. No AppKit calls.

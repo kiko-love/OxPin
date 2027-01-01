@@ -88,7 +88,9 @@ static int selection(pid_t pid, bool secondary, bool crossing) {
                 && rect.size.width>=screen.size.width &&
                 rect.size.height>=screen.size.height) {
                 printf("Overlay origin: %.0f,%.0f\n",rect.origin.x,rect.origin.y);
-                if(!CGRectEqualToRect(panel,rect))continue;
+                // Each display must have a visible viewport even when AppKit
+                // constrains the spanning key window to a single Space.
+                if(!CGRectEqualToRect(n>1?screen:panel,rect))continue;
                 overlay=true;
             }
         }
