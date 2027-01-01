@@ -97,6 +97,13 @@ shot settings
 fixture=$!
 sleep 2
 kill -0 "$fixture"
+# Dismiss one request, then immediately start another without restarting.
+oxpin --capture &
+sleep 3
+xd key Escape
+sleep 2
+kill -0 "$app"
+if grep -q 'capture=' "$log/oxpin"; then echo 'Unexpected frame on cancel'; exit 4; fi
 shot source
 oxpin --capture &
 sleep 3
@@ -112,9 +119,19 @@ shot response
 if [[ $DESKTOP == KDE ]]; then xd mousemove 797 679 click 1; sleep 2; fi
 grep 'capture=' "$log/oxpin"
 sleep 2
-xd mousemove 600 390 sleep .4 mousemove 610 400 sleep .3 mousemove 620 410 sleep .35
-shot hover
-xd mousedown 1 sleep .12 mousemove 799 530 sleep .2 mousemove 1040 690 sleep .1 mouseup 1
+xd mousemove 620 410 sleep .5
+# Mutter can keep a fractional enter point until the first grabbed motion.
+# Anchor the drag to the actual Wayland event instead of an outer X warp.
+read -r x y < <(python3 - "$log/oxpin" <<'PY'
+import re,sys
+events=re.findall(r'wl_pointer[^ ]*\.(?:motion|enter)\(.*?, ([\d.]+), ([\d.]+)\)',open(sys.argv[1]).read())
+assert events, 'no pointer on the overlay'
+print(*(int(float(v)+.5) for v in events[-1]))
+PY
+)
+echo "Wayland drag anchor $x $y"
+((x<860 && y<520))
+xd mousedown 1 sleep .12 mousemove $((x+360)) $((y+249)) sleep .2 mousemove $((x+580)) $((y+389)) sleep .2 mouseup 1
 sleep 1
 shot selection
 xd key ctrl+c
@@ -122,4 +139,9 @@ sleep 1
 timeout 7s wl-paste --type image/png >"dist/$DESKTOP-copy.png"
 identify "dist/$DESKTOP-copy.png"
 test "$(identify -format '%wx%h' "dist/$DESKTOP-copy.png")" = 421x281
-echo "$DESKTOP native Wayland capture and clipboard passed"
+source=$(find "$HOME" -type f -iname 'Screenshot*.png' -print -quit)
+test -s "$source"
+convert "$source" -crop "421x281+$x+$y" +repage -alpha off -depth 8 "RGB:$RUNNER_TEMP/source.rgb"
+convert "dist/$DESKTOP-copy.png" -alpha off -depth 8 "RGB:$RUNNER_TEMP/clip.rgb"
+cmp "$RUNNER_TEMP/source.rgb" "$RUNNER_TEMP/clip.rgb"
+echo "$DESKTOP native Wayland portal and clipboard match all 118301 RGB pixels"
