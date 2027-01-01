@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-name=OxPin-0.6.0-preview-linux-amd64
+name=OxPin-0.6.0-linux-amd64
 pkg="$RUNNER_TEMP/deb"
 root="$pkg/usr"
 mkdir -p dist "$pkg/DEBIAN" "$root/bin" "$root/share/applications" "$root/share/icons/hicolor/256x256/apps" "$root/share/doc/oxpin"
@@ -46,7 +46,7 @@ cp PRIVACY.md packaging/preview/README.md packaging/preview/THIRD-PARTY-NOTICES.
 cp dist/source.tar.gz "$root/share/doc/oxpin/"
 cat > "$pkg/DEBIAN/control" <<'EOF'
 Package: oxpin
-Version: 0.6.0~preview1
+Version: 0.6.0
 Architecture: amd64
 Section: graphics
 Priority: optional
@@ -54,13 +54,17 @@ Maintainer: OxPin contributors <57704238+kiko-love@users.noreply.github.com>
 Homepage: https://github.com/kiko-love/OxPin
 Depends: libc6 (>= 2.39), libstdc++6, libssl3t64, libx11-6, libxrandr2, libportal1, wl-clipboard, xdg-desktop-portal, libatspi2.0-0t64, at-spi2-core, libxcb1, libxext6, libxkbcommon-x11-0, libxkbcommon0, libxtst6, libxfixes3, libfontconfig1, libasound2t64, libpangocairo-1.0-0, libpango-1.0-0, libsecret-1-0, libtesseract5, tesseract-ocr-eng, tesseract-ocr-chi-sim, libvulkan1, fonts-noto-cjk
 Recommends: mesa-vulkan-drivers, grim
-Description: OxPin X11 and Wayland desktop preview for Ubuntu 24.04
+Description: OxPin for X11 and Wayland on Ubuntu 24.04
  Screenshot and pinning tool with local OCR and annotation.
 EOF
 dpkg-deb --root-owner-group --build "$pkg" "dist/$name.deb"
+test "$(dpkg-deb -f "dist/$name.deb" Version)" = 0.6.0
+test "$(dpkg-deb -f "dist/$name.deb" Architecture)" = amd64
 (cd dist && sha256sum "$name.deb" > "$name.deb.sha256")
 if [[ "${LAB_RUNNER:-}" != github-hosted || "${GITHUB_REPOSITORY:-}" != kiko-love/OxPin ]]; then exit 2; fi
 sudo apt-get install --no-install-recommends -y "./dist/$name.deb"
+test "$(dpkg-query -W -f='${Version}' oxpin)" = 0.6.0
+cmp dist/source.tar.gz /usr/share/doc/oxpin/source.tar.gz
 cmp /usr/bin/oxpin target/release/oxpin
 cmp "$sdk/lib/libonnxruntime.so.1.32.0" /usr/lib/oxpin/libonnxruntime.so
 for part in inference.yml inference.onnx; do cmp "$sdk/model/$part" "/usr/share/oxpin/models/ppocrv5/$part"; done

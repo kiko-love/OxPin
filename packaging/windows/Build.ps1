@@ -1,5 +1,5 @@
 #Requires -Version 7
-# The compiler is pinned. Install only the verified archive from this preview run.
+# The compiler is pinned. Install only the verified archive from this build.
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:LAB_RUNNER -ne 'github-hosted' -or
     $env:GITHUB_REF -ne 'refs/heads/preview/desktop-platforms' -or !$IsWindows) {throw 'Runner only'}
@@ -18,13 +18,14 @@ Invoke-Installer "$dir/inno.exe" "/CURRENTUSER /DIR=""$dir/compiler"""
 Receive-VerifiedFile 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_4/Files/Languages/Unofficial/ChineseSimplified.isl' "$PSScriptRoot/ChineseSimplified.isl" '7d544b9bb1d142cfa11f2e5d3cc8abe2e55f8e066c5124e3772675aa236e1278'
 $zip=Get-Item 'dist/OxPin-0.6.0-windows-x64.zip'
 $hash=(Get-FileHash $zip.FullName).Hash.ToLowerInvariant()
-if ((Get-Content "$($zip.FullName).sha256" -Raw).Trim() -cne "$hash  $($zip.Name)") {throw 'Preview ZIP integrity'}
+if ((Get-Content "$($zip.FullName).sha256" -Raw).Trim() -cne "$hash  $($zip.Name)") {throw 'Portable ZIP integrity'}
 Expand-Archive -LiteralPath $zip.FullName -DestinationPath "$dir/extract"
 $source=Join-Path $PSScriptRoot 'package'
 Copy-Item -LiteralPath "$dir/extract/OxPin-0.6.0-windows-x64" -Destination $source -Recurse
 & "$dir/compiler/ISCC.exe" /Qp "$PSScriptRoot/OxPin.iss"
 if($LASTEXITCODE){throw 'ISCC failed'}
-$setup=Get-Item 'dist/setup/OxPin-0.6.0-preview-windows-x64-setup.exe'
+$setup=Get-Item 'dist/setup/OxPin-0.6.0-windows-x64-setup.exe'
+if ($setup.VersionInfo.FileVersion.Trim() -ne '0.6.0.0') {throw 'Unexpected installer version'}
 $installed=Join-Path $env:LOCALAPPDATA 'Programs/OxPin'
 $settings=Join-Path $env:APPDATA 'OxPin/config.json'
 $database=Join-Path $env:LOCALAPPDATA 'OxPin/oxpin.db'
