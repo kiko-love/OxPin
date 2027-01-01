@@ -93,6 +93,8 @@ pub(super) struct OverlayWindow {
     barcode: bool,
     pub(super) quick_text: bool,
     pub(super) magnifier: bool,
+    #[cfg(target_os = "macos")]
+    owner_window: AnyWindowHandle,
     focus: FocusHandle,
     _keys: Subscription,
     finish_tx: Finish,
@@ -150,6 +152,8 @@ impl OverlayWindow {
             }
         });
         let mut view = Self {
+            #[cfg(target_os = "macos")]
+            owner_window: handle,
             _keys: keys,
             image,
             size,
@@ -842,6 +846,22 @@ impl Render for OverlayWindow {
             .child(surface);
         root = self.widgets(root, window, cx);
         if self.quick_text && self.selection.is_some() {
+            // Any display can paint first. Bind the asynchronous operation
+            // and its eventual close to the editor, never to just one tile.
+            #[cfg(target_os = "macos")]
+            {
+                self.quick_text = false;
+                let owner = self.owner_window;
+                let view = cx.weak_entity();
+                cx.defer(move |cx| {
+                    let _ = owner.update(cx, |_, w, cx| {
+                        if let Some(view) = view.upgrade() {
+                            view.update(cx, |ov, cx| ov.read_text(true, w, cx));
+                        }
+                    });
+                });
+            }
+            #[cfg(not(target_os = "macos"))]
             self.read_text(true, window, cx);
         }
         if self.quick_text && self.origin.is_none() {

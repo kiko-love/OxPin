@@ -237,7 +237,20 @@ static int control(const char **argv) {
                 break;
             }
             if([text containsString:@"285"]){
-                puts("Vision shortcut recognized Flight number 285");return 0;
+                puts("Vision shortcut recognized Flight number 285");
+                // A clipboard update alone does not prove that the editor
+                // and its secondary surfaces have all been dismissed.
+                for(int wait=0;wait<30;wait++){
+                    usleep(100000);
+                    bool remaining=false;
+                    NSArray *windows=CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly,kCGNullWindowID));
+                    for(NSDictionary *info in windows){
+                        if([info[(__bridge id)kCGWindowOwnerPID] intValue]==atoi(argv[1]) &&
+                           [info[(__bridge id)kCGWindowLayer] intValue]>=NSScreenSaverWindowLevel)remaining=true;
+                    }
+                    if(!remaining){puts("All capture surfaces closed after OCR");return 0;}
+                }
+                puts("Stale capture surface after OCR");return 36;
             }
         }
         NSTask *failure=[NSTask new];
