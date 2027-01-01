@@ -17,6 +17,9 @@ static void document(BOOL left){
     NSWindow *panel=[[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
         backing:NSBackingStoreBuffered defer:NO];
     panel.hasShadow=NO;
+    panel.opaque=YES;
+    panel.level=NSFloatingWindowLevel;
+    panel.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces;
     panel.backgroundColor=left?[NSColor colorWithSRGBRed:.88 green:.94 blue:1 alpha:1]:
         [NSColor colorWithSRGBRed:1 green:.92 blue:.82 alpha:1];
     label(panel.contentView,left?@"Shipment 408":@"Gate C1",178,23);
@@ -25,6 +28,7 @@ static void document(BOOL left){
     label(panel.contentView,left?@"AKE 00627":@"Confirmed",40,15);
     [panel orderFront:nil];
     [panel setFrame:frame display:YES];
+    NSLog(@"Test document %@, backing %.1fx",NSStringFromRect(panel.frame),panel.backingScaleFactor);
     [documents addObject:panel];
 }
 extern CGRect attachDisplay(void);

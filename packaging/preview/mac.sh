@@ -88,10 +88,11 @@ kill -0 "$second"
 read -r x y w h < "$RUNNER_TEMP/second-rect"
 test "$x" -lt 0
 /usr/sbin/screencapture -x -D 2 "dist/macos-retina-source.png"
-"$RUNNER_TEMP/oxpin-probe" "$pid" --retina
-"$RUNNER_TEMP/oxpin-probe" "$pid" "$x" "$y" "$w" "$h"
+/usr/sbin/screencapture -x -m "dist/macos-main-source.png"
 "$RUNNER_TEMP/oxpin-probe" "$pid" --left
 "$RUNNER_TEMP/oxpin-probe" "$pid" --right
+"$RUNNER_TEMP/oxpin-probe" "$pid" --retina
+"$RUNNER_TEMP/oxpin-probe" "$pid" "$x" "$y" "$w" "$h"
 test -s dist/macos-cross-1x.png
 test -s dist/macos-cross-2x.png
 kill "$second"

@@ -64,8 +64,26 @@ static int selection(pid_t pid, bool secondary, bool crossing) {
         int seam=lround(-left*scale);
         const uint8_t *p=expected.bytes;
         const uint8_t *a=p+((height/2)*width+seam-1)*4,*b=a+4;
-        if(a[0]<=a[2]+12 || b[2]<=b[0]+12)return 31;
-        printf("Cross-screen %.0fx seam at %d BGRA %d,%d,%d to %d,%d,%d\\n",scale,seam,a[0],a[1],a[2],b[0],b[1],b[2]);
+        printf("Cross-screen %.0fx seam at %d BGRA %d,%d,%d to %d,%d,%d\n",scale,seam,a[0],a[1],a[2],b[0],b[1],b[2]);
+        // Take two separate display crops and require *every* byte across
+        // the seam, including boundary pixels, to agree with the unified crop.
+        for(int side=0;side<=1;side++){
+            int start=side?seam:0, columns=side?width-seam:seam;
+            NSMutableData *reference=[NSMutableData dataWithLength:(size_t)columns*height*4];
+            if(!ox_capture(lround(left*scale)+start,lround(top*scale),columns,height,reference.mutableBytes))return 34;
+            const uint8_t *raw=reference.bytes;
+            for(int y=0;y<height;y++){
+                if(memcmp(p+4*(y*width+start),raw+4*y*columns,4*columns))return 35;
+            }
+            // Confirm that the document really is visible on this output.
+            size_t tint=0;
+            for(int i=0;i<columns*height;i++){
+                const uint8_t *pixel=raw+i*4;
+                if(pixel[side?2:0]>pixel[side?0:2]+12 && pixel[1]>180)tint++;
+            }
+            printf("Cross-screen side %d document area %zu/%d pixels\n",side,tint,columns*height);
+            if(tint*2<(size_t)columns*height)return 31;
+        }
     } else if(secondary){
         const uint8_t *p=expected.bytes;
         size_t paper=0,ink=0;
