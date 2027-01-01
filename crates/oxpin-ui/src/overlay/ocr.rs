@@ -88,18 +88,24 @@ impl OverlayWindow {
             }
         });
         // 关闭面板会取消回调，迟到的结果不能改写剪贴板或已重新框选的区域。
-        let task = cx.spawn_in(w, async move |view, cx| {
+        // A shared editor can be painted in several windows. update_in resolves
+        // the last window that rendered the entity, which may be a display tile.
+        // Only the original window owns the session and dismisses all tiles.
+        let owner = self.owner_window;
+        let task = cx.spawn(async move |view, cx| {
             let result = work.await;
-            let _ = view.update_in(cx, |ov, w, cx| match result {
-                Ok(text) if quick && epoch == oxpin_system::hotkey::clipboard_epoch() => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    w.remove_window();
-                }
-                Ok(text) => ov.show_text(text, w, cx),
-                Err(message) => {
-                    ov.ocr = Some(Panel::Error(message));
-                    cx.notify();
-                }
+            let _ = owner.update(cx, |_, w, cx| {
+                let _ = view.update(cx, |ov, cx| match result {
+                    Ok(text) if quick && epoch == oxpin_system::hotkey::clipboard_epoch() => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        w.remove_window();
+                    }
+                    Ok(text) => ov.show_text(text, w, cx),
+                    Err(message) => {
+                        ov.ocr = Some(Panel::Error(message));
+                        cx.notify();
+                    }
+                });
             });
         });
         self.ocr = Some(Panel::Reading { _task: task });
