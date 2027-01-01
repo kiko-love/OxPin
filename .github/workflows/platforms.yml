@@ -14,7 +14,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Render identical bilingual cells for both Unix engines
-        run: ./scripts/New-FormSamples.ps1 -CjkFont
+        run: |
+          ./scripts/New-FormSamples.ps1 -CjkFont -Output target/form-corpus/columns
+          ./scripts/New-FormSamples.ps1 -Bilingual -Output target/form-corpus/inline
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: synthetic-forms
@@ -79,8 +81,11 @@ jobs:
           OXPIN_MIXED_ONLY: '1'
           OMP_THREAD_LIMIT: '2'
         run: |
-          export OXPIN_FORMS="$GITHUB_WORKSPACE/target/form-corpus"
-          cargo test --locked -p oxpin-output --test forms -- --ignored --exact forms --nocapture
+          for corpus in columns inline; do
+            echo "Table corpus $corpus"
+            export OXPIN_FORMS="$GITHUB_WORKSPACE/target/form-corpus/$corpus"
+            cargo test --locked -p oxpin-output --test forms -- --ignored --exact forms --nocapture
+          done
       - name: Build optimized desktop preview
         run: cargo build --locked --release -p oxpin
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

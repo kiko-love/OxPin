@@ -79,8 +79,73 @@ fn windows_words(gray: &GrayImage) -> windows::core::Result<Vec<Block>> {
     Ok(out)
 }
 
+// Only enlarge small ruled tables. Require long strokes in both
+// directions, so normal text, photos and the quick single-line path stay cheap.
+#[cfg(any(target_os = "linux", test))]
+fn small_grid(rgba: &[u8], w: u32, h: u32) -> bool {
+    if !(96..=1920).contains(&w) || !(64..=1080).contains(&h) || rgba.len() != (w * h * 4) as usize
+    {
+        return false;
+    }
+    let stride = w as usize;
+    let channel = |i: usize| rgba[i * 4 + 1];
+    let rules = |width: usize, height: usize, step: usize, row: usize| {
+        let mut previous = None;
+        let mut count = 0;
+        for y in 2..height - 2 {
+            let mut pixels = 0;
+            for x in 0..width {
+                let i = y * row + x * step;
+                let v = channel(i);
+                if v.abs_diff(channel(i - row * 2)) >= 24 && v.abs_diff(channel(i + row * 2)) >= 24
+                {
+                    pixels += 1;
+                    if pixels * 4 >= width * 3 {
+                        if previous.is_none_or(|last| y - last >= 10) {
+                            previous = Some(y);
+                            count += 1;
+                            if count == 3 {
+                                return true;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        false
+    };
+    rules(stride, h as usize, 1, stride) && rules(h as usize, stride, stride, 1)
+}
+
+#[cfg(target_os = "linux")]
+fn native_words(rgba: &[u8], w: u32, h: u32) -> Result<Vec<oxpin_native::LocatedText>, String> {
+    if !small_grid(rgba, w, h) {
+        return oxpin_native::recognize(rgba, w, h);
+    }
+    // Tesseract can join a rule to a short CJK heading or drop punctuation
+    // at screen resolution. Keep the original pixels and boxes for export.
+    let src =
+        image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(w, h, rgba).ok_or("无效的选区图像")?;
+    let scaled = image::imageops::resize(&src, w * 2, h * 2, image::imageops::FilterType::Triangle);
+    let mut words = oxpin_native::recognize(scaled.as_raw(), w * 2, h * 2)?;
+    for word in &mut words {
+        let [x, y, w, h] = word.rect;
+        word.rect = [
+            x / 2,
+            y / 2,
+            (x + w).div_ceil(2) - x / 2,
+            (y + h).div_ceil(2) - y / 2,
+        ];
+    }
+    Ok(words)
+}
+
 #[cfg(unix)]
 pub fn locate(rgba: &[u8], w: u32, h: u32) -> Result<Vec<Block>, String> {
+    #[cfg(target_os = "linux")]
+    let words = native_words(rgba, w, h)?;
+    #[cfg(not(target_os = "linux"))]
     let words = oxpin_native::recognize(rgba, w, h)?;
     Ok(group(
         words
@@ -286,6 +351,22 @@ fn same_digits(before: &str, after: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_dense_ruled_inputs_need_grid_preprocessing() {
+        let mut data = vec![255u8; 160 * 96 * 4];
+        assert!(!small_grid(&data[..256], 160, 96));
+        assert!(!small_grid(&data, 160, 96));
+        for y in [6, 44, 88] {
+            data[y * 640..(y + 1) * 640].fill(110);
+        }
+        assert!(!small_grid(&data, 160, 96));
+        for x in [8, 72, 152] {
+            for y in 0..96 {
+                data[(160 * y + x) * 4 + 1] = 110;
+            }
+        }
+        assert!(small_grid(&data, 160, 96));
+    }
     fn word(x: u32, y: u32, text: &str) -> Block {
         Block {
             area: Area { x, y, w: 30, h: 16 },
