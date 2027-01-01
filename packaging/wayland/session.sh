@@ -101,7 +101,7 @@ kill -0 "$fixture"
 oxpin --capture &
 sleep 3
 xd key Escape
-sleep 2
+sleep 6
 kill -0 "$app"
 if grep -q 'capture=' "$log/oxpin"; then echo 'Unexpected frame on cancel'; exit 4; fi
 shot source
@@ -112,12 +112,18 @@ grant_screen(){
     if [[ $DESKTOP == GNOME ]]; then
         xd key c sleep .5 key Return
     else
-        # Plasma 5.27: disable the cursor and click Take in the system dialog.
-        xd mousemove 742 548 click 1 sleep .3 mousemove 971 678 click 1
+        # Plasma 5.27 can include its own dialog. Move it clear of the
+        # report (left for the table, right for the boarding pass).
+        local dx=-396
+        if [[ $1 == --ocr ]]; then dx=396; fi
+        xd mousemove 790 330 sleep .3 mousedown 1 sleep .2 mousemove $((790+dx/2)) 280 sleep .3 mousemove $((790+dx)) 230 sleep .3 mouseup 1
+        sleep .5
+        shot "$2moved"
+        xd mousemove $((742+dx)) 448 click 1 sleep .3 mousemove $((971+dx)) 578 click 1
     fi
     sleep 3
     shot "$2response"
-    if [[ $DESKTOP == KDE ]]; then xd mousemove 797 679 click 1; sleep 2; fi
+    if [[ $DESKTOP == KDE ]]; then xd mousemove $((797+dx)) 579 click 1; sleep 2; fi
     for _ in {1..40}; do
         if [[ $(grep -c 'capture=' "$log/oxpin") == "$3" ]]; then return; fi
         sleep .2
@@ -126,7 +132,7 @@ grant_screen(){
 }
 grant_screen --capture '' 1
 sleep 2
-xd mousemove 620 410 sleep .5
+xd mousemove 646 410 sleep .5
 # Mutter can keep a fractional enter point until the first grabbed motion.
 # Anchor the drag to the actual Wayland event instead of an outer X warp.
 read -r x y < <(python3 - "$log/oxpin" <<'PY'
