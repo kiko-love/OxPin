@@ -1,7 +1,7 @@
 [Setup]
 AppId={{A5F8510B-16E5-4DAE-8C2C-7E94E283195A}
 AppName=OxPin
-AppVersion=0.5.0
+AppVersion=0.6.0
 AppPublisher=OxPin contributors
 AppPublisherURL=https://github.com/kiko-love/OxPin
 AppSupportURL=https://github.com/kiko-love/OxPin/issues
@@ -19,8 +19,8 @@ UninstallDisplayName=OxPin
 Compression=lzma2
 SolidCompression=yes
 OutputDir=..\..\dist\setup
-OutputBaseFilename=OxPin-0.5.0-windows-x64-setup
-VersionInfoVersion=0.5.0.0
+OutputBaseFilename=OxPin-0.6.0-preview-windows-x64-setup
+VersionInfoVersion=0.6.0.0
 CloseApplications=yes
 RestartApplications=no
 UsePreviousTasks=yes

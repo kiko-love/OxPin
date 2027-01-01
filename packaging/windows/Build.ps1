@@ -1,5 +1,5 @@
 #Requires -Version 7
-# The compiler and release payload are pinned independently.
+# The compiler is pinned. Install only the verified archive from this preview run.
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:LAB_RUNNER -ne 'github-hosted' -or
     $env:GITHUB_REF -ne 'refs/heads/preview/desktop-platforms' -or !$IsWindows) {throw 'Runner only'}
@@ -16,13 +16,15 @@ function Invoke-Installer($path,$extra) {
 Receive-VerifiedFile 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' "$dir/inno.exe" 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'
 Invoke-Installer "$dir/inno.exe" "/CURRENTUSER /DIR=""$dir/compiler"""
 Receive-VerifiedFile 'https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_4/Files/Languages/Unofficial/ChineseSimplified.isl' "$PSScriptRoot/ChineseSimplified.isl" '7d544b9bb1d142cfa11f2e5d3cc8abe2e55f8e066c5124e3772675aa236e1278'
-Receive-VerifiedFile 'https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip' "$dir/stable.zip" 'cd78bac2f7b72b304f128dd880ffdbc8bb88ef37b9861029c5489ab7db71dd58'
-Expand-Archive -LiteralPath "$dir/stable.zip" -DestinationPath "$dir/extract"
+$zip=Get-Item 'dist/OxPin-0.6.0-windows-x64.zip'
+$hash=(Get-FileHash $zip.FullName).Hash.ToLowerInvariant()
+if ((Get-Content "$($zip.FullName).sha256" -Raw).Trim() -cne "$hash  $($zip.Name)") {throw 'Preview ZIP integrity'}
+Expand-Archive -LiteralPath $zip.FullName -DestinationPath "$dir/extract"
 $source=Join-Path $PSScriptRoot 'package'
-Copy-Item -LiteralPath "$dir/extract/OxPin-0.5.0-windows-x64" -Destination $source -Recurse
+Copy-Item -LiteralPath "$dir/extract/OxPin-0.6.0-windows-x64" -Destination $source -Recurse
 & "$dir/compiler/ISCC.exe" /Qp "$PSScriptRoot/OxPin.iss"
 if($LASTEXITCODE){throw 'ISCC failed'}
-$setup=Get-Item 'dist/setup/OxPin-0.5.0-windows-x64-setup.exe'
+$setup=Get-Item 'dist/setup/OxPin-0.6.0-preview-windows-x64-setup.exe'
 $installed=Join-Path $env:LOCALAPPDATA 'Programs/OxPin'
 $settings=Join-Path $env:APPDATA 'OxPin/config.json'
 $database=Join-Path $env:LOCALAPPDATA 'OxPin/oxpin.db'
