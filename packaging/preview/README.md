@@ -35,7 +35,9 @@ oxpin --settings
 
 - **X11** 使用 RandR 枚举屏幕，可跨屏拖选。控件吸附需要目标应用提供 AT-SPI 可访问性信息。
 - **Sway** 安装 `grim`，截取当前焦点输出。在 Sway 配置中添加下方绑定并重新加载配置。OxPin 使用可见窗口的几何信息和窗口内 AT-SPI 坐标匹配控件。
-- **其他 Wayland 桌面** 在系统键盘设置中将自定义快捷键绑定到表格中的命令。需安装桌面对应的 XDG Desktop Portal 后端，并根据系统提示选取要共享的屏幕或区域。使用 wlroots 门户时也需安装 `grim` 和 `slurp`。若收到多屏合成图，预览会按比例缩放，导出使用原始像素。窗口位置、置顶及全局快捷键受合成器管理，实际支持取决于桌面环境。
+- **GNOME Wayland** 需要 `xdg-desktop-portal-gnome`。在系统截图界面选择「屏幕」后按回车，再用 OxPin 框选。GNOME 46 在关闭动画的环境中可能没有返回文件，也可能把取消报告为失败。若系统已将图片放进剪贴板，可以主动执行 `oxpin --pin`。
+- **KDE Wayland** 需要 `xdg-desktop-portal-kde`。Plasma 5.27 的全屏模式可能拍到授权窗口。先将窗口移到目标区域以外，关闭「包含鼠标指针」，点击「截取」后再点「保存」。预览只处理系统交回的图像。
+- **Wayland 通用** 在系统键盘设置中将自定义快捷键绑定到表格中的命令。使用 wlroots 门户时还需安装 `grim` 和 `slurp`。多屏合成图按比例预览，导出使用原始像素。GNOME 和 KDE 门户未提供完整控件层级，建议手动框选。系统可能在图片目录保留截图，OxPin 不删除这些文件。
 
 ```ini
 bindsym F1 exec oxpin --capture
@@ -47,6 +49,6 @@ bindsym F3 exec oxpin --pin
 
 ## 验证边界
 
-[桌面实测](https://github.com/kiko-love/OxPin/actions/workflows/platforms.yml) 使用托管虚拟机和合成内容。macOS 使用单个虚拟显示器，另外测试负坐标、上下排列和 1×、2× 坐标转换。Linux 使用 Xvfb / Openbox 和关闭 XWayland 的 Sway。不同实际显卡、硬件混合缩放、GNOME、KDE、长截图和第三方 AI 服务仍需更多设备验证。
+[桌面实测](https://github.com/kiko-love/OxPin/actions/workflows/platforms.yml) 使用托管虚拟机和合成内容。macOS 测试 1× 主屏、左侧 2× 虚拟副屏和热拔插，另有 8 组几何检查。Linux 测试 Xvfb / Openbox、双输出 Sway、嵌套 GNOME Shell 和 KWin 虚拟输出。GNOME 和 KDE 的用例使用同一轮打包的 DEB，经过各自的桌面门户授权，核对框选结果和系统原图。各系统使用相同的两组中英文混排表格逐格核对，包括前导零、小数点和空格。识字或导出重要数据后，请对照原图复核。实体显示器、不同显卡、其他桌面版本及外部 AI 服务仍需单独验证。
 
 安装包包含对应源码与第三方声明。在仓库根目录执行 `pwsh ./scripts/Update-Notices.ps1 -DesktopPreview -Check` 校验 macOS 和 Linux 的依赖声明。

@@ -2,7 +2,7 @@ name: Native desktop previews
 on:
   push:
     branches: [preview/desktop-platforms]
-    paths-ignore: ['packaging/wayland/**', '.github/workflows/wayland-desktops.yml', 'packaging/windows/**', '.github/workflows/windows-setup.yml']
+    paths-ignore: ['packaging/windows/**', '.github/workflows/windows-setup.yml']
 permissions:
   contents: read
 jobs:
@@ -119,3 +119,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+  desktops:
+    needs: preview
+    uses: ./.github/workflows/wayland-desktops.yml

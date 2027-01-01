@@ -1,11 +1,8 @@
 name: Wayland desktops
 on:
-  push:
-    branches: [preview/desktop-platforms]
-    paths: ['packaging/wayland/**', '.github/workflows/wayland-desktops.yml']
+  workflow_call:
 permissions:
   contents: read
-  actions: read
 jobs:
   session:
     timeout-minutes: 15
@@ -23,8 +20,6 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: preview-Linux
-          github-token: ${{ github.token }}
-          run-id: 53086668044
           path: dist
       - name: Install the preview and the desktop's portal backend
         run: |

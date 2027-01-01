@@ -255,7 +255,6 @@ void ox_place(Id id,const int *r,bool overlay){
         return_focus_on_close(win);
         [win setFrame:frame display:YES];
         ox_show(id,true);
-        if(getenv("OXPIN_METRICS"))NSLog(@"OxPin panel %@ @%.1fx",NSStringFromRect(win.frame),win.backingScaleFactor);
     });
 }
 void ox_style(Id id,uint8_t alpha,bool pass){

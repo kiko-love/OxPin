@@ -145,8 +145,15 @@ print(*(int(float(v)+.5) for v in events[-1]))
 PY
 )
 echo "Wayland drag anchor $x $y"
-((x<860 && y<520))
-xd mousedown 1 sleep .12 mousemove $((x+360)) $((y+249)) sleep .2 mousemove $((x+580)) $((y+389)) sleep .2 mouseup 1
+# The report is on the left in Mutter and centered in KWin.
+left=$x
+end=$((x+420))
+if [[ $DESKTOP == GNOME && $x -ge 420 ]]; then
+    left=$((x-420))
+    end=$left
+fi
+((left<860 && y<520))
+xd mousedown 1 sleep .12 mousemove $((160+(x+end)/2)) $((y+249)) sleep .2 mousemove $((160+end)) $((y+389)) sleep .2 mouseup 1
 sleep 1
 shot selection
 xd key ctrl+c
@@ -156,7 +163,7 @@ identify "dist/$DESKTOP-copy.png"
 test "$(identify -format '%wx%h' "dist/$DESKTOP-copy.png")" = 421x281
 source=$(find "$HOME" -type f -iname 'Screenshot*.png' -print -quit)
 test -s "$source"
-convert "$source" -crop "421x281+$x+$y" +repage -alpha off -depth 8 "RGB:$RUNNER_TEMP/source.rgb"
+convert "$source" -crop "421x281+$left+$y" +repage -alpha off -depth 8 "RGB:$RUNNER_TEMP/source.rgb"
 convert "dist/$DESKTOP-copy.png" -alpha off -depth 8 "RGB:$RUNNER_TEMP/clip.rgb"
 cmp "$RUNNER_TEMP/source.rgb" "$RUNNER_TEMP/clip.rgb"
 echo "$DESKTOP native Wayland portal and clipboard match all 118301 RGB pixels"

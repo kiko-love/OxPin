@@ -1,7 +1,7 @@
 use oxpin_capture::CaptureFrame;
 use oxpin_output::sheet::Sheet;
 #[test]
-#[ignore = "requires generated non-private forms and the bundled recognition model"]
+#[ignore = "requires synthetic forms and a configured desktop OCR engine"]
 fn forms() {
     let dir = std::path::PathBuf::from(std::env::var_os("OXPIN_FORMS").unwrap());
     let mut complete = [0; 5];
@@ -70,8 +70,13 @@ fn forms() {
     eprintln!("Form evaluation elapsed {:?}", start.elapsed());
     if mixed_only {
         assert!(found[4] >= 38, "mixed table geometry");
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         assert!(complete[4] >= 38, "mixed-script cells and decimal amounts");
+        #[cfg(target_os = "linux")]
+        assert!(
+            cells[4] >= 324,
+            "at least 90% exact mixed cells including spaces"
+        );
         return;
     }
     assert!(complete[4] >= 38, "mixed table including all nine cells");

@@ -243,13 +243,6 @@ impl OverlayWindow {
             (f32::from(pos.x) * scale).round() as i32,
             (f32::from(pos.y) * scale).round() as i32,
         ];
-        #[cfg(target_os = "macos")]
-        if self.metrics.is_some() && self.picker.requested != Some(point) {
-            eprintln!(
-                "[oxpin] snap grid={scale} local={point:?} global={:?}",
-                self.edit.desktop.global(point)
-            );
-        }
         if self.picker.requested != Some(point) {
             self.pending_click = None;
             self.picker.requested = Some(point);

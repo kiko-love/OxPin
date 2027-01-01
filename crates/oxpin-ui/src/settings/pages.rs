@@ -1,6 +1,19 @@
 use super::*;
 use gpui_kit::prelude::FluentBuilder;
 
+#[cfg(target_os = "linux")]
+fn portal_hint(desktop: &str) -> &'static str {
+    for name in desktop.split(':') {
+        if name.eq_ignore_ascii_case("GNOME") {
+            return "选择屏幕，按回车后框选";
+        }
+        if name.eq_ignore_ascii_case("KDE") {
+            return "移开授权窗口，截取后点保存";
+        }
+    }
+    "框选、标注与分享"
+}
+
 fn row(title: &'static str, hint: &'static str, control: impl IntoElement, cx: &App) -> Div {
     h_flex()
         .w_full()
@@ -49,6 +62,13 @@ impl SettingsWindow {
                     .bg(cx.theme().sidebar_accent)
                     .text_color(cx.theme().sidebar_accent_foreground)
                     .child(Icon::new(Glyph::ScanLine).size(px(25.)));
+                let hint = "框选、标注与分享";
+                #[cfg(target_os = "linux")]
+                let hint = if oxpin_capture::is_wayland() {
+                    portal_hint(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
+                } else {
+                    hint
+                };
                 let detail = v_flex()
                     .flex_1()
                     .gap_1()
@@ -63,7 +83,7 @@ impl SettingsWindow {
                                 div()
                                     .text_sm()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child("框选、标注与分享"),
+                                    .child(hint),
                             ),
                     );
                 let capture = Button::new("capture-now")
