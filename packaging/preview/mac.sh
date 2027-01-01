@@ -85,8 +85,10 @@ kill "$fixture"
 second=$!
 sleep 6
 kill -0 "$second"
-cat "$RUNNER_TEMP/second-rect"
+read -r x y w h < "$RUNNER_TEMP/second-rect"
+test "$x" -lt 0
 "$RUNNER_TEMP/oxpin-probe" "$pid" --retina
+"$RUNNER_TEMP/oxpin-probe" "$pid" "$x" "$y" "$w" "$h"
 kill "$second"
 sleep 3
 "$RUNNER_TEMP/oxpin-probe" "$pid"

@@ -51,10 +51,11 @@ impl Tray {
 
         let builder = tray_icon::TrayIconBuilder::new();
         #[cfg(target_os = "macos")]
-        let builder = builder.with_icon_as_template(true);
+        let builder = builder.with_icon_templated(default_icon()?);
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.with_icon(default_icon()?);
         let icon = builder
             .with_tooltip(tooltip)
-            .with_icon(default_icon()?)
             .with_menu(Box::new(menu.clone()))
             .build()
             .map_err(|e| TrayError::Icon(e.to_string()))?;

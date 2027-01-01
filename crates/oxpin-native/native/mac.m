@@ -222,7 +222,7 @@ static void return_focus_on_close(NSWindow *panel) {
     __block id token=nil;
     token=[center addObserverForName:NSWindowWillCloseNotification object:panel queue:nil
         usingBlock:^(NSNotification *note){
-            [center removeObserver:token];
+            [NSNotificationCenter.defaultCenter removeObserver:token];
             token=nil;
             if(!source.terminated && NSApp.active && (!NSApp.keyWindow || note.object==NSApp.keyWindow)){
                 [NSApp yieldActivationToApplication:source];
@@ -277,7 +277,7 @@ bool ox_ocr(const uint8_t *rgba,int w,int h,Word callback,void *ctx){
         if((h<96 || w<96) && MAX(w,h)<=3000){
             size_t factor=MAX(w,h)<=1300 ? 3:2;
             CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-            CGContextRef scaled=CGBitmapContextCreate(NULL,w*factor,h*factor,8,0,rgb,kCGImageAlphaPremultipliedLast);
+            CGContextRef scaled=CGBitmapContextCreate(NULL,w*factor,h*factor,8,0,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
             CGColorSpaceRelease(rgb);
             if(scaled){
                 CGContextSetInterpolationQuality(scaled,kCGInterpolationHigh);

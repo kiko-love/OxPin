@@ -49,7 +49,7 @@ static int selection(pid_t pid, bool secondary) {
     int n=ox_monitors(regions,16);
     printf("Capture display: %d,%d %dx%d @ %.2fx monitors=%d\n",display[0],display[1],display[2],display[3],scale,n);
     if(secondary && (scale!=2 || n<2 || display[0]>=0))return 18;
-    const int width = (int)round(420*scale), height = (int)round(280*scale);
+    const int width = (int)round(420*scale)+1, height = (int)round(280*scale)+1;
     NSMutableData *expected = [NSMutableData dataWithLength:(size_t)width*height*4];
     if (!ox_capture(lround(left*scale),lround(top*scale),width,height,expected.mutableBytes)) return 7;
     key(122, kCGEventFlagMaskSecondaryFn); // F1
@@ -92,7 +92,7 @@ static int selection(pid_t pid, bool secondary) {
         if (!png)continue;
         NSBitmapImageRep *image=[NSBitmapImageRep imageRepWithData:png];
         printf("F1 drag and Cmd+C clipboard: %ld x %ld\n",(long)image.pixelsWide,(long)image.pixelsHigh);
-        if (labs(image.pixelsWide-width)>2 || labs(image.pixelsHigh-height)>2) return 5;
+        if (image.pixelsWide!=width || image.pixelsHigh!=height) return 5;
         CGImageRef cg=image.CGImage;
         if(!cg) return 5;
         size_t w=CGImageGetWidth(cg),h=CGImageGetHeight(cg);
@@ -125,6 +125,11 @@ static int control(const char **argv) {
     printf("AppKit button %d %d %d %d, AX trusted=%d\n",x,y,w,h,AXIsProcessTrusted());
     NSInteger before=NSPasteboard.generalPasteboard.changeCount;
     mouse(kCGEventMouseMoved,mx,my);
+    ox_begin_capture();
+    int display[4];
+    if(!ox_display(display))return 11;
+    const int density=(x<0) ? 2 : 1;
+    if(density==2 && display[0]>=0)return 11;
     key(122,kCGEventFlagMaskSecondaryFn);
     sleep(1);
     // Move under the visible overlay to exercise the owning application's tree.
@@ -133,7 +138,8 @@ static int control(const char **argv) {
     usleep(400000);
     NSTask *picture=[NSTask new];
     picture.executableURL=[NSURL fileURLWithPath:@"/usr/sbin/screencapture"];
-    picture.arguments=@[@"-x",@"-m",@"dist/macos-controls.png"];
+    picture.arguments=density==2 ? @[@"-x",@"-D",@"2",@"dist/macos-retina-controls.png"] :
+        @[@"-x",@"-m",@"dist/macos-controls.png"];
     if ([picture launchAndReturnError:nil]) [picture waitUntilExit];
     mouse(kCGEventLeftMouseDown,mx,my);
     mouse(kCGEventLeftMouseUp,mx,my);
@@ -147,7 +153,7 @@ static int control(const char **argv) {
         if (!png)continue;
         NSBitmapImageRep *image=[NSBitmapImageRep imageRepWithData:png];
         printf("AppKit click clipboard: %ld x %ld\n",(long)image.pixelsWide,(long)image.pixelsHigh);
-        if(image.pixelsWide!=w || image.pixelsHigh!=h)return 12;
+        if(image.pixelsWide!=w*density || image.pixelsHigh!=h*density)return 12;
         // Check actual focus after closing; don't let the probe raise the fixture.
         for(int j=0;j<24;j++){
             usleep(100000);
