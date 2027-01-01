@@ -2,7 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod controller;
 #[cfg(target_os = "linux")]
-mod wayland;
+mod linux_actions;
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -27,7 +27,7 @@ fn main() -> anyhow::Result<()> {
         .context("无法连接 X11 剪贴板")?;
     let (events, inbox) = async_channel::unbounded();
     #[cfg(target_os = "linux")]
-    if oxpin_capture::is_wayland() && !wayland::attach(events.clone())? {
+    if !linux_actions::attach(events.clone())? {
         return Ok(());
     }
     let (mut config, _) = oxpin_config::load_or_default();
@@ -167,19 +167,22 @@ fn main() -> anyhow::Result<()> {
         autostart_enabled: || oxpin_system::autostart_enabled().map_err(|err| err.to_string()),
         autostart_set: |on| oxpin_system::set_autostart(on).map_err(|err| err.to_string()),
     };
-    if let Some(warning) = warning {
-        let _ = events.try_send(UiEvent::Error(warning));
-    } else if native_keys && std::env::args().any(|arg| arg == "--capture") {
-        let _ = events.try_send(UiEvent::Capture(Instant::now()));
-    } else if native_keys && std::env::args().any(|arg| arg == "--ocr") {
-        let _ = events.try_send(UiEvent::CaptureText(Instant::now()));
-    } else if native_keys && std::env::args().any(|arg| arg == "--pin") {
-        let _ = events.try_send(UiEvent::PinClipboard);
-    } else if native_keys && std::env::args().any(|arg| arg == "--settings")
-        || (cfg!(target_os = "linux") && native_keys)
-        || (cfg!(target_os = "macos") && !std::env::args().any(|arg| arg == "--background"))
-    {
-        let _ = events.try_send(UiEvent::OpenSettings);
+    if let Some(warning) = &warning {
+        let _ = events.try_send(UiEvent::Error(warning.clone()));
+    }
+    #[cfg(not(target_os = "linux"))]
+    if warning.is_none() {
+        if std::env::args().any(|arg| arg == "--capture") {
+            let _ = events.try_send(UiEvent::Capture(Instant::now()));
+        } else if std::env::args().any(|arg| arg == "--ocr") {
+            let _ = events.try_send(UiEvent::CaptureText(Instant::now()));
+        } else if std::env::args().any(|arg| arg == "--pin") {
+            let _ = events.try_send(UiEvent::PinClipboard);
+        } else if std::env::args().any(|arg| arg == "--settings")
+            || (cfg!(target_os = "macos") && !std::env::args().any(|arg| arg == "--background"))
+        {
+            let _ = events.try_send(UiEvent::OpenSettings);
+        }
     }
     let shared = config.clone();
     let ui = events.clone();

@@ -152,3 +152,28 @@ oxpin --pin
 sleep 1
 swaymsg -t get_tree -r |jq -e '..|objects|select(.name?=="OxPin · 贴图")|.rect'
 grim -o HEADLESS-1 dist/wayland-pin.png
+
+# Start a fresh session bus with the compositor environment available to the
+# portal service, and exercise the portal client without Sway IPC.
+kill "$app"
+wait "$app" || true
+app=''
+swaymsg output HEADLESS-2 disable
+swaymsg output HEADLESS-1 mode 1280x720 scale 1
+sleep .6
+mkdir -p "$RUNNER_TEMP/config/xdg-desktop-portal"
+printf '[preferred]\ndefault=wlr\norg.freedesktop.impl.portal.Screenshot=wlr\n' >"$RUNNER_TEMP/config/xdg-desktop-portal/portals.conf"
+XDG_CONFIG_HOME="$RUNNER_TEMP/config" dbus-run-session -- env -u SWAYSOCK timeout 32s oxpin --capture >"$RUNNER_TEMP/portal.log" 2>&1 &
+client=$!
+for _ in {1..100}; do
+    if grep -q 'capture=' "$RUNNER_TEMP/portal.log"; then break; fi
+    sleep .2
+done
+grep -Ei 'portal.*(fail|error)|\[oxpin\]|panic' "$RUNNER_TEMP/portal.log" |tail -15 || true
+if grep -q 'capture=' "$RUNNER_TEMP/portal.log"; then
+    wtype -k Escape
+    echo "XDG screenshot portal returned a renderable frame"
+else
+    echo "::warning::Portal did not return pixels on this compositor. Check the desktop backend and interactive authorization."
+fi
+wait "$client" || true

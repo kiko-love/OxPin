@@ -13,7 +13,6 @@ fn action(code: u8) -> UiEvent {
         1 => UiEvent::Capture(Instant::now()),
         2 => UiEvent::CaptureText(Instant::now()),
         3 => UiEvent::PinClipboard,
-        4 => UiEvent::Pins(oxpin_ui::PinCommand::Toggle),
         _ => UiEvent::OpenSettings,
     }
 }
@@ -23,28 +22,40 @@ pub fn attach(events: async_channel::Sender<UiEvent>) -> anyhow::Result<bool> {
             "--capture" => Some(1),
             "--ocr" => Some(2),
             "--pin" => Some(3),
-            "--toggle-pins" => Some(4),
-            "--background" => Some(5),
+            "--background" => Some(4),
             _ => None,
         })
         .unwrap_or(0);
-    let base =
-        dirs::runtime_dir().ok_or_else(|| anyhow::anyhow!("Wayland 会话缺少 XDG_RUNTIME_DIR"))?;
-    anyhow::ensure!(
-        base.is_absolute() && base.metadata()?.mode() & 0o077 == 0,
-        "请检查 Wayland 运行目录权限"
-    );
-    let path = base.join("oxpin-wayland.sock");
+    let wayland = oxpin_capture::is_wayland();
+    let base = dirs::runtime_dir().filter(|p| {
+        p.is_absolute()
+            && p.metadata()
+                .is_ok_and(|m| m.is_dir() && m.mode() & 0o077 == 0)
+    });
+    let Some(base) = base else {
+        // X11 can still start and register its native hotkeys without IPC.
+        anyhow::ensure!(!wayland, "请检查 Wayland 会话的 XDG_RUNTIME_DIR 及目录权限");
+        if code != 4 {
+            let _ = events.try_send(action(code));
+        }
+        return Ok(true);
+    };
+    let prefix = if wayland {
+        "oxpin-wayland"
+    } else {
+        "oxpin-x11"
+    };
+    let path = base.join(format!("{prefix}.sock"));
     let lock = File::options()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(base.join("oxpin-wayland.lock"))?;
+        .open(base.join(format!("{prefix}.lock")))?;
     match lock.try_lock() {
         Ok(()) => {}
         Err(std::fs::TryLockError::WouldBlock) => {
-            if code != 5 {
+            if code != 4 {
                 let client = UnixDatagram::unbound()?;
                 client.set_nonblocking(true)?;
                 client.send_to(&[code], path)?;
@@ -61,14 +72,14 @@ pub fn attach(events: async_channel::Sender<UiEvent>) -> anyhow::Result<bool> {
         std::fs::remove_file(&path)?;
     }
     let socket = UnixDatagram::bind(&path)?;
-    if code != 5 {
+    if code != 4 {
         let _ = events.try_send(action(code));
     }
     std::thread::spawn(move || {
         let _owner = lock;
         let mut buf = [0; 2];
         while let Ok(n) = socket.recv(&mut buf) {
-            if n == 1 && buf[0] <= 4 && events.try_send(action(buf[0])).is_err() {
+            if n == 1 && buf[0] <= 3 && events.try_send(action(buf[0])).is_err() {
                 break;
             }
         }

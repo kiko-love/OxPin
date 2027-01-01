@@ -23,7 +23,9 @@ identify "$RUNNER_TEMP/button.png"
 test "$(identify -format '%wx%h' "$RUNNER_TEMP/button.png")" = "${w}x${h}"
 grep -E 'depth=[2-9]|depth=[1-9][0-9]' "$RUNNER_TEMP/oxpin.log"
 echo "GTK control geometry passed"
-xdotool mousemove 500 240 key F1
+xdotool mousemove 500 240
+# An application menu command must reach the running instance.
+oxpin --capture
 sleep 1
 xdotool mousemove 530 200 mousedown 1 sleep .1 mousemove 720 290 sleep .1 mousemove 950 440 mouseup 1
 sleep .5
