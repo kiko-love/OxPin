@@ -6,7 +6,7 @@ OxPin 使用共享的 Rust 工作区和 GPUI Kit 界面，在 Windows、macOS �
 
 - macOS 使用 ScreenCaptureKit 获取屏幕内容，按触发屏幕倍率合成扩展桌面。每个屏幕的窗口显示同一个编辑器的不同部分，快捷识字结果回到创建编辑器的窗口，退出时一起关闭。吸附读取辅助功能几何，识字调用 Vision。
 - Linux X11 通过 RandR 枚举输出。Wayland 通过桌面门户获取授权图像，或在 Sway 读取焦点输出。系统快捷键执行 [Linux 命令入口](../crates/oxpin/src/linux_actions.rs)，由用户会话中的实例接收操作码。GNOME 和 KDE 将 AT-SPI 窗口坐标与图像边缘对齐，结果不唯一时允许手动框选。
-- Linux 预览安装包按需加载 ONNX Runtime，在带网格线的小表格中使用 PP-OCRv5。普通文本、缺少模型或复杂版面走 Tesseract。
+- Linux 安装包按需加载 ONNX Runtime，在带网格线的小表格中使用 PP-OCRv5。普通文本、缺少模型或复杂版面走 Tesseract。
 
 ## Windows 上的一次截图
 

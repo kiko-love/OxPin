@@ -20,28 +20,28 @@
 
 OxPin 的界面为简体中文。截图、标注、贴图、识字与表格提取都在本机完成，无需账号。翻译和智能动作可按需接入自己的模型。
 
-**[正式版 v0.5.0](https://github.com/kiko-love/OxPin/releases/tag/v0.5.0) 面向 Windows x64。** 三端支持已进入 [v0.6.0 开发版](CHANGELOG.md)，尚未发布。可以先使用下方的预览包体验。
+**[OxPin v0.6.0 正式版](https://github.com/kiko-love/OxPin/releases/tag/v0.6.0)** · [变更记录](CHANGELOG.md) · [SHA-256 校验清单](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/SHA256SUMS.txt)
 
 | 系统 | 安装包 | 开始使用 |
 | --- | --- | --- |
-| Windows x64 | [安装版 EXE](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe.sha256) | 按向导为当前用户安装。在开始菜单打开 OxPin，按 `F1` |
-| Windows x64 | [便携版 ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip.sha256) | 完整解压，保留 `models` 文件夹，运行 `OxPin.exe` |
-| macOS 15+ · Apple Silicon | [预览 DMG](https://github.com/kiko-love/OxPin/actions/workflows/platforms.yml?query=branch%3Apreview%2Fdesktop-platforms) | 把 OxPin 拖入「应用程序」，首次使用时允许屏幕录制 |
-| Ubuntu 24.04 · x86-64 | [预览 DEB](https://github.com/kiko-love/OxPin/actions/workflows/platforms.yml?query=branch%3Apreview%2Fdesktop-platforms) | 使用下面的 `apt` 命令安装。支持 X11、GNOME、KDE 和 Sway |
+| Windows x64 | [安装版 EXE](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-windows-x64-setup.exe) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-windows-x64-setup.exe.sha256) | 按向导为当前用户安装。在开始菜单打开 OxPin，按 `F1` |
+| Windows x64 | [便携版 ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-windows-x64.zip) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-windows-x64.zip.sha256) | 完整解压，保留 `models` 文件夹，运行 `OxPin.exe` |
+| macOS 15+ · Apple Silicon | [安装版 DMG](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-macos-arm64.dmg) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-macos-arm64.dmg.sha256) | 把 OxPin 拖入「应用程序」，首次使用时允许屏幕录制 |
+| Ubuntu 24.04 · x86-64 | [安装版 DEB](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-linux-amd64.deb) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-linux-amd64.deb.sha256) | 使用下面的 `apt` 命令安装。支持 X11、GNOME、KDE 和 Sway |
 
-**下载预览包**　登录 GitHub，打开上方预览链接，在最近一次通过的运行页底部找到 **Artifacts**，下载 `preview-macOS` 或 `preview-Linux`。[Windows 预览安装包](https://github.com/kiko-love/OxPin/actions/workflows/windows-setup.yml?query=branch%3Apreview%2Fdesktop-platforms) 名为 `Windows-setup`。先解压外层 ZIP，再校验里面的安装包。构建产物会过期，长期下载请以 [Releases](https://github.com/kiko-love/OxPin/releases) 为准。
+请把安装包和同一行的 `.sha256` 文件下载到同一目录，按下方对应平台的步骤校验后再安装。
 
 > [!NOTE]
-> 切换版本前先退出 OxPin。Windows 右键托盘图标可打开设置或退出。预览版可能共用已有的配置、历史和安装目录，建议用独立测试账户。Windows 安装版和便携版共用数据，卸载时保留用户数据。详见[隐私说明](PRIVACY.md)。
+> 升级前请先退出 OxPin。Windows 程序未做代码签名，macOS 应用仅有临时签名，未经 Apple 公证，系统可能提示风险或阻止启动。Windows 可右键托盘图标退出。安装版和便携版共用配置及历史，卸载后保留这些数据。详见[隐私说明](PRIVACY.md)。
 
 <details>
 <summary><strong>macOS</strong> · 校验 DMG、开启权限和跨屏截图</summary>
 
 ```sh
-shasum -a 256 -c OxPin-0.6.0-preview-macos-arm64.dmg.sha256
+shasum -a 256 -c OxPin-0.6.0-macos-arm64.dmg.sha256
 ```
 
-校验成功后打开 DMG，将 OxPin 拖到「应用程序」。预览版仅有临时签名，未使用 Developer ID 签名或经 Apple 公证，系统可能阻止启动。
+校验成功后打开 DMG，将 OxPin 拖到「应用程序」。应用仅有临时签名，未使用 Developer ID 签名或经 Apple 公证，系统可能阻止启动。
 
 在「系统设置 → 隐私与安全性」中允许屏幕录制，按提示重启 OxPin。需要按按钮或标题吸附时，再授予「辅助功能」权限。使用扩展桌面时，按 `F1` 时指针所在屏幕的倍率决定导出分辨率。想保留高分屏细节，请从 Retina 屏触发。
 
@@ -51,8 +51,8 @@ shasum -a 256 -c OxPin-0.6.0-preview-macos-arm64.dmg.sha256
 <summary><strong>Linux</strong> · 安装 DEB、配置 Wayland 快捷键</summary>
 
 ```sh
-sha256sum -c OxPin-0.6.0-preview-linux-amd64.deb.sha256 &&
-  sudo apt install ./OxPin-0.6.0-preview-linux-amd64.deb
+sha256sum -c OxPin-0.6.0-linux-amd64.deb.sha256 &&
+  sudo apt install ./OxPin-0.6.0-linux-amd64.deb
 oxpin --settings
 ```
 
@@ -67,10 +67,10 @@ oxpin --settings
 <details>
 <summary><strong>Windows</strong> · 校验下载及处理启动问题</summary>
 
-安装版和便携版均未进行 Windows 代码签名。将下载文件与同一行的 `.sha256` 文件放在同一目录，在该目录打开 PowerShell。便携版请把第一行的文件名改为 `OxPin-0.5.0-windows-x64.zip`。运行结果为 `True` 表示文件校验通过。
+Windows 安装版和便携版均未进行代码签名。将下载文件与同一行的 `.sha256` 文件放在同一目录，在该目录打开 PowerShell。便携版请把第一行的文件名改为 `OxPin-0.6.0-windows-x64.zip`。运行结果为 `True` 表示文件校验通过。
 
 ```powershell
-$file = '.\OxPin-0.5.0-windows-x64-setup.exe'
+$file = '.\OxPin-0.6.0-windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -131,7 +131,7 @@ Windows、macOS 和 Linux X11 支持跨屏拖选。下面是从左侧 Retina 副
 
 ![登机牌与 OxPin 的本地识字面板，可以在复制前校对行程](docs/images/ocr.png)
 
-Windows 安装版与便携版内置 [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) 中英文识别模型，复杂页面可回退到 Windows OCR，需安装对应语言包。多列文字、金额和编号请核对原图。「设置 → 截图 → 识字加速」提供按需、均衡和常驻三种模式，默认均衡。macOS 使用系统 Vision。Linux 使用 Tesseract，预览 DEB 在识别带网格线的小表格时按需加载 PP-OCRv5。
+Windows 安装版与便携版内置 [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) 中英文识别模型，复杂页面可回退到 Windows OCR，需安装对应语言包。多列文字、金额和编号请核对原图。「设置 → 截图 → 识字加速」提供按需、均衡和常驻三种模式，默认均衡。macOS 使用系统 Vision。Linux 使用 Tesseract，DEB 安装包 在识别带网格线的小表格时按需加载 PP-OCRv5。
 
 ### 把长网页保存成分页 PDF
 
@@ -200,7 +200,7 @@ Windows 安装版与便携版内置 [PP-OCRv5](https://huggingface.co/PaddlePadd
 cargo run --release --locked -p oxpin -- --settings
 ```
 
-Linux 普通源码构建使用 Tesseract。预览 DEB 另含经校验的 PP-OCRv5 表格模型及 ONNX Runtime。详情见[平台说明](packaging/preview/README.md)。
+Linux 普通源码构建使用 Tesseract。DEB 安装包 另含经校验的 PP-OCRv5 表格模型及 ONNX Runtime。详情见[平台说明](packaging/preview/README.md)。
 
 ### Windows
 

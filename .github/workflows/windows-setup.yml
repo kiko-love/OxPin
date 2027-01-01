@@ -20,7 +20,7 @@ jobs:
         with:
           name: OxPin-windows-x64
           path: dist
-      - name: Package preview ZIP and test installation lifecycle
+      - name: Build installer from the verified ZIP and test installation lifecycle
         env:
           LAB_RUNNER: ${{ runner.environment }}
         run: ./packaging/windows/Build.ps1
@@ -53,7 +53,7 @@ jobs:
         with:
           name: OxPin-windows-x64
           path: dist
-      - name: Exercise the preview binary on a clean desktop
+      - name: Exercise the release binary on a clean desktop
         env:
           LAB_RUNNER: ${{ runner.environment }}
         run: ./packaging/windows/Verify-Preview.ps1 -Suite ${{ matrix.suite }}
