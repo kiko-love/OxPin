@@ -16,7 +16,7 @@ static void settle(void) {
     [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.5]];
 }
 
-static CGRect attachDisplay(void) {
+CGRect attachDisplay(void) {
     NSDictionary *env=NSProcessInfo.processInfo.environment;
     if(![env[@"LAB_RUNNER"] isEqual:@"github-hosted"] ||
        ![env[@"GITHUB_REPOSITORY"] isEqual:@"kiko-love/OxPin"] ||
