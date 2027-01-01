@@ -20,28 +20,28 @@
 
 The interface is in Simplified Chinese. Capture, annotation, pinning, OCR and table extraction run locally without an account. Translation and smart actions can use a local or remote model of your choice.
 
-**[Stable v0.5.0](https://github.com/kiko-love/OxPin/releases/tag/v0.5.0) is available for Windows x64.** The [v0.6.0 development build](CHANGELOG.md) adds macOS and Linux. You can try all three platforms before the release.
+**[OxPin v0.6.0](https://github.com/kiko-love/OxPin/releases/tag/v0.6.0)** · [Release notes](CHANGELOG.md) · [All SHA-256 checksums](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/SHA256SUMS.txt)
 
 | System | Package | First launch |
 | --- | --- | --- |
-| Windows x64 | [Installer EXE](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe.sha256) | Install for your account. Open OxPin from Start and press `F1` |
-| Windows x64 | [Portable ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip.sha256) | Extract the entire ZIP. Keep `models` beside `OxPin.exe` and run it |
-| macOS 15+ · Apple Silicon | [Preview DMG](https://github.com/kiko-love/OxPin/actions/workflows/platforms.yml?query=branch%3Apreview%2Fdesktop-platforms) | Drag OxPin to Applications and allow screen recording |
-| Ubuntu 24.04 · x86-64 | [Preview DEB](https://github.com/kiko-love/OxPin/actions/workflows/platforms.yml?query=branch%3Apreview%2Fdesktop-platforms) | Install with `apt` as shown below. Supports X11, GNOME, KDE and Sway |
+| Windows x64 | [Installer EXE](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-windows-x64-setup.exe) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-windows-x64-setup.exe.sha256) | Install for your account. Open OxPin from Start and press `F1` |
+| Windows x64 | [Portable ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-windows-x64.zip) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-windows-x64.zip.sha256) | Extract the entire ZIP. Keep `models` beside `OxPin.exe` and run it |
+| macOS 15+ · Apple Silicon | [DMG](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-macos-arm64.dmg) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-macos-arm64.dmg.sha256) | Drag OxPin to Applications and allow screen recording |
+| Ubuntu 24.04 · x86-64 | [DEB](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-linux-amd64.deb) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.6.0/OxPin-0.6.0-linux-amd64.deb.sha256) | Install with `apt` as shown below. Supports X11, GNOME, KDE and Sway |
 
-**To download a preview**, sign in to GitHub, open the latest successful run from a preview link above and find **Artifacts** at the bottom. Choose `preview-macOS` or `preview-Linux`. The [Windows preview installer](https://github.com/kiko-love/OxPin/actions/workflows/windows-setup.yml?query=branch%3Apreview%2Fdesktop-platforms) is called `Windows-setup`. Extract the outer ZIP before verifying the package. Build artifacts expire. See [Releases](https://github.com/kiko-love/OxPin/releases) for permanent downloads.
+Download the package and its `.sha256` file into the same folder. Open the instructions for your platform below to check the file before installing.
 
 > [!NOTE]
-> Quit OxPin before switching builds. On Windows, right-click the tray icon to open settings or quit. Previews may share the installation directory, settings and history with an existing installation. Use a separate test account. The Windows installer and portable edition share data, which survives uninstall. See [Privacy](PRIVACY.md#english).
+> Quit OxPin before upgrading. Windows binaries are unsigned. The macOS app has an ad hoc signature only and is not notarized. Your system may show a warning or block startup. On Windows, right-click the tray icon to quit. The installer and portable edition share settings and history, which survive uninstall. See [Privacy](PRIVACY.md#english).
 
 <details>
 <summary><strong>macOS</strong> · Verify the DMG, grant access and capture across displays</summary>
 
 ```sh
-shasum -a 256 -c OxPin-0.6.0-preview-macos-arm64.dmg.sha256
+shasum -a 256 -c OxPin-0.6.0-macos-arm64.dmg.sha256
 ```
 
-Once verified, open the DMG and drag OxPin into Applications. The preview has an ad hoc signature only. It lacks Developer ID signing and Apple notarization, so macOS may block it.
+Once verified, open the DMG and drag OxPin into Applications. The app has an ad hoc signature only. It lacks Developer ID signing and Apple notarization, so macOS may block it.
 
 In System Settings → Privacy & Security, allow screen recording and restart OxPin when prompted. Grant Accessibility access if you need native control snapping. On an extended desktop, the display under the pointer when you press `F1` determines the resolution of the entire capture. Start on the Retina display to keep its detail.
 
@@ -51,8 +51,8 @@ In System Settings → Privacy & Security, allow screen recording and restart Ox
 <summary><strong>Linux</strong> · Install the DEB and set up Wayland shortcuts</summary>
 
 ```sh
-sha256sum -c OxPin-0.6.0-preview-linux-amd64.deb.sha256 &&
-  sudo apt install ./OxPin-0.6.0-preview-linux-amd64.deb
+sha256sum -c OxPin-0.6.0-linux-amd64.deb.sha256 &&
+  sudo apt install ./OxPin-0.6.0-linux-amd64.deb
 oxpin --settings
 ```
 
@@ -67,10 +67,10 @@ To uninstall, disable autostart in OxPin, quit the application and run `sudo apt
 <details>
 <summary><strong>Windows</strong> · Verify the download and troubleshoot startup</summary>
 
-Both downloads are unsigned. Save your download and the `.sha256` file from the same row in one folder. Open PowerShell there. For the portable edition, replace the filename on the first line with `OxPin-0.5.0-windows-x64.zip`. A result of `True` means the checksum matches.
+Both Windows downloads are unsigned. Save your download and the `.sha256` file from the same row in one folder. Open PowerShell there. For the portable edition, replace the filename on the first line with `OxPin-0.6.0-windows-x64.zip`. A result of `True` means the checksum matches.
 
 ```powershell
-$file = '.\OxPin-0.5.0-windows-x64-setup.exe'
+$file = '.\OxPin-0.6.0-windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw) -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
@@ -131,7 +131,7 @@ Select the ticket and click 识字 or press `E`. Edit the text on the right, the
 
 ![Boarding pass and editable text recognized locally by OxPin](docs/images/ocr.png)
 
-The Windows installer and portable ZIP include [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) for Chinese and English. Complex layouts may fall back to Windows OCR with the relevant language pack. Verify column order, amounts and IDs. Choose on-demand, balanced (default) or resident model loading in 设置 → 截图 → 识字加速. macOS uses Vision. Linux uses Tesseract, and the preview DEB loads PP-OCRv5 on demand for small ruled tables.
+The Windows installer and portable ZIP include [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) for Chinese and English. Complex layouts may fall back to Windows OCR with the relevant language pack. Verify column order, amounts and IDs. Choose on-demand, balanced (default) or resident model loading in 设置 → 截图 → 识字加速. macOS uses Vision. Linux uses Tesseract, and the DEB loads PP-OCRv5 on demand for small ruled tables.
 
 ### Save a long page as a multipage PDF
 
@@ -200,7 +200,7 @@ Install [Rustup](https://rustup.rs/). On macOS, install the Xcode Command Line T
 cargo run --release --locked -p oxpin -- --settings
 ```
 
-A standard Linux source build uses Tesseract. The preview DEB also includes the verified PP-OCRv5 table model and ONNX Runtime.
+A standard Linux source build uses Tesseract. The DEB also includes the verified PP-OCRv5 table model and ONNX Runtime.
 
 ### Windows
 

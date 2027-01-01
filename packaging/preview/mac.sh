@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "${LAB_RUNNER:-}" == github-hosted && "${GITHUB_REPOSITORY:-}" == kiko-love/OxPin ]]
-name=OxPin-0.6.0-preview-macos-$(uname -m)
+test "$(uname -m)" = arm64
+name=OxPin-0.6.0-macos-arm64
 work="$RUNNER_TEMP/stage"
 app="$work/OxPin.app"
 res="$app/Contents/Resources"
@@ -23,7 +24,7 @@ cat > "$app/Contents/Info.plist" <<'EOF'
 <key>CFBundleIconFile</key><string>OxPin.icns</string>
 <key>CFBundleIdentifier</key><string>io.github.kiko-love.OxPin</string>
 <key>CFBundleShortVersionString</key><string>0.6.0</string>
-<key>CFBundleVersion</key><string>6001</string>
+<key>CFBundleVersion</key><string>6002</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
@@ -34,7 +35,7 @@ plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict --verbose "$app"
 ln -s /Applications "$work/Applications"
-hdiutil create -volname 'OxPin Preview' -srcfolder "$work" -format UDZO -ov "dist/$name.dmg"
+hdiutil create -volname 'OxPin 0.6.0' -srcfolder "$work" -format UDZO -ov "dist/$name.dmg"
 # Disk Arbitration may still hold the newly created image. Retry only a
 # transient lock, and require verification before mounting in every case.
 for attempt in 1 2 3; do
@@ -50,6 +51,10 @@ test ! -e /Applications/OxPin.app
 ditto "$mount/OxPin.app" /Applications/OxPin.app
 hdiutil detach "$mount"
 codesign --verify --deep --strict /Applications/OxPin.app
+test "$(plutil -extract CFBundleShortVersionString raw /Applications/OxPin.app/Contents/Info.plist)" = 0.6.0
+test "$(plutil -extract CFBundleVersion raw /Applications/OxPin.app/Contents/Info.plist)" = 6002
+test "$(lipo -archs /Applications/OxPin.app/Contents/MacOS/OxPin)" = arm64
+cmp dist/source.tar.gz /Applications/OxPin.app/Contents/Resources/source.tar.gz
 cmp "$app/Contents/MacOS/OxPin" /Applications/OxPin.app/Contents/MacOS/OxPin
 OXPIN_METRICS=1 RUST_BACKTRACE=1 /Applications/OxPin.app/Contents/MacOS/OxPin --settings > "$RUNNER_TEMP/oxpin.log" 2>&1 &
 pid=$!
