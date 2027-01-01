@@ -138,7 +138,12 @@ read -r bx by bw bh tx ty tw th < <(/usr/bin/python3 packaging/wayland/verify-co
 echo "Expected GTK button $bx $by $bw $bh and transparent label $tx $ty $tw $th"
 hover_control(){
     local name=$1 x=$2 y=$3 w=$4 h=$5
+    # Nested Mutter can retain the previous enter coordinates after
+    # the system picker. A middle-button grab delivers absolute motion
+    # without opening or committing a left-button selection.
+    if [[ $DESKTOP == GNOME ]]; then xd mousedown 2 sleep .12; fi
     xd mousemove $((x+160+w/2-10)) $((y+109+h/2)) sleep .4 mousemove $((x+160+w/2)) $((y+109+h/2)) sleep .6
+    if [[ $DESKTOP == GNOME ]]; then xd mouseup 2 sleep .25; fi
     shot "$name"
     grep -E "depth=([3-9]|[1-9][0-9]+) leaf=Some\\(SnapRect \\{ x: $x, y: $y, w: $w, h: $h \\}" "$log/oxpin" | tail -1
 }

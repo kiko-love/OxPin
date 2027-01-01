@@ -11,8 +11,14 @@ type Box4 = [i32; 4];
 type Node = [i32; 5];
 type Hit = (Box4, Vec<Box4>);
 static CURRENT: RwLock<Option<Arc<Scene>>> = RwLock::new(None);
+#[derive(Clone, Copy, Default)]
+struct Edge {
+    all: u32,
+    strong: u32,
+    streak: u32,
+}
 struct Scene {
-    edges: [Vec<u32>; 2],
+    edges: [Vec<Edge>; 2],
     tree: OnceLock<Vec<Window>>,
 }
 struct Window {
@@ -37,8 +43,8 @@ impl Window {
         Some((root, items))
     }
 }
-fn profile(pixels: &[u8], w: usize, h: usize) -> [Vec<u32>; 2] {
-    let mut edges = [vec![0; w + 1], vec![0; h + 1]];
+fn profile(pixels: &[u8], w: usize, h: usize) -> [Vec<Edge>; 2] {
+    let mut edges = [vec![Edge::default(); w + 1], vec![Edge::default(); h + 1]];
     let pix = pixels.as_chunks::<4>().0;
     // One scan line in four. Ignore the alpha channel and minor shading.
     for (axis, len, rows, step, stride) in [(0, w, h, 1, w), (1, h, w, w, 1)] {
@@ -47,14 +53,13 @@ fn profile(pixels: &[u8], w: usize, h: usize) -> [Vec<u32>; 2] {
             let mut prev = pix[row * stride];
             for (k, total) in counts.iter_mut().enumerate().take(len).skip(1) {
                 let next = pix[row * stride + k * step];
-                if prev[0]
+                let contrast = prev[0]
                     .abs_diff(next[0])
                     .max(prev[1].abs_diff(next[1]))
-                    .max(prev[2].abs_diff(next[2]))
-                    >= 14
-                {
-                    *total += 4;
-                }
+                    .max(prev[2].abs_diff(next[2]));
+                total.all += 4 * u32::from(contrast >= 14);
+                total.streak = if contrast >= 64 { total.streak + 4 } else { 0 };
+                total.strong = total.strong.max(total.streak);
                 prev = next;
             }
         }
@@ -81,7 +86,7 @@ pub fn publish_portal(pixels: &[u8], w: u32, h: u32) {
 }
 // Search only plausible window origins. The two edges of a contained
 // control must both agree. Repeated or ambiguous layouts are not snapped.
-fn align(edges: &[u32], boxes: &[Box4], axis: usize) -> Option<(i32, u32)> {
+fn align(edges: &[Edge], boxes: &[Box4], axis: usize) -> Option<(i32, u32)> {
     let end = edges.len() - 1;
     let span = boxes[0][axis + 2] as usize;
     if span > end || span < 32 {
@@ -91,8 +96,8 @@ fn align(edges: &[u32], boxes: &[Box4], axis: usize) -> Option<(i32, u32)> {
     let mut best = (0, 0);
     let mut second = 0;
     for offset in 0..=end - span {
-        let left = edges[offset];
-        let right = edges[offset + span];
+        let left = edges[offset].all;
+        let right = edges[offset + span].all;
         if left.max(right) < extent / 5 && offset != 0 && offset + span != end {
             continue;
         }
@@ -108,9 +113,19 @@ fn align(edges: &[u32], boxes: &[Box4], axis: usize) -> Option<(i32, u32)> {
                 if x == 0 || x == end {
                     55
                 } else {
-                    (edges[x] * 100 / min).min(100)
+                    (edges[x].all * 100 / min).min(100)
                 }
             };
+            // Client-side decorations and server shadows can both have
+            // a one-pixel outline. Prefer the opposite high-contrast
+            // edges of a visible child over the outer shadow.
+            if i > 0
+                && r[axis + 2] >= 20
+                && r[axis + 2] < boxes[0][axis + 2]
+                && edges[a].strong.min(edges[b].strong) * 100 >= 55 * min
+            {
+                score += 180;
+            }
             let (a, b) = (strength(a), strength(b));
             if i == 0 {
                 score = a + b;
@@ -127,7 +142,7 @@ fn align(edges: &[u32], boxes: &[Box4], axis: usize) -> Option<(i32, u32)> {
     }
     (best.1 >= 140 && best.1 >= second + 15).then_some(best)
 }
-fn locate(edges: &[Vec<u32>; 2], tree: &[Node]) -> Option<Window> {
+fn locate(edges: &[Vec<Edge>; 2], tree: &[Node]) -> Option<Window> {
     if tree.len() < 2 || tree[0][1..3] != [0, 0] {
         return None;
     }

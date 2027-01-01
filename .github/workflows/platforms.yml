@@ -24,6 +24,8 @@ jobs:
           retention-days: 2
   preview:
     needs: forms
+    outputs:
+      linux_ready: ${{ steps.deb.outputs.ready }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -137,6 +139,11 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+      - id: deb
+        if: runner.os == 'Linux'
+        run: echo 'ready=yes' >> "$GITHUB_OUTPUT"
   desktops:
     needs: preview
+    # A DMG failure should not prevent diagnosing a validated DEB.
+    if: ${{ !cancelled() && needs.preview.outputs.linux_ready == 'yes' }}
     uses: ./.github/workflows/wayland-desktops.yml
