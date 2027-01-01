@@ -91,7 +91,7 @@ bool ox_capture(int x,int y,int w,int h,uint8_t *out){
         if (@available(macOS 15.2, *)) {
             [SCScreenshotManager captureImageInRect:CGDisplayBounds(displayID)
                 completionHandler:^(CGImageRef image,NSError *error){
-                    if(error || !image || CGImageGetWidth(image)!=width || CGImageGetHeight(image)!=height){
+                    if(error || !image || CGImageGetWidth(image)!=(size_t)width || CGImageGetHeight(image)!=(size_t)height){
                         fallback(); return;
                     }
                     snapshot=(__bridge id)image;
@@ -252,11 +252,47 @@ bool ox_ocr(const uint8_t *rgba,int w,int h,Word callback,void *ctx){
         CGImageRef im=CGImageCreate(w,h,8,32,w*4,space,kCGImageAlphaLast|kCGBitmapByteOrder32Big,provider,NULL,false,kCGRenderingIntentDefault);
         CGDataProviderRelease(provider);CGColorSpaceRelease(space);
         if(!im)return false;
-        VNRecognizeTextRequest *req=[[VNRecognizeTextRequest alloc] init];
-        req.recognitionLevel=VNRequestTextRecognitionLevelAccurate;
-        req.recognitionLanguages=@[@"zh-Hans",@"en-US"];
-        VNImageRequestHandler *handler=[[VNImageRequestHandler alloc] initWithCGImage:im options:@{}];
-        BOOL ok=[handler performRequests:@[req] error:nil];CGImageRelease(im);
+        // A single line at 1x may be just a few dozen pixels high. Enlarge
+        // only the OCR input. Vision's normalized boxes still map to the crop.
+        if((h<96 || w<96) && MAX(w,h)<=3000){
+            size_t factor=MAX(w,h)<=1300 ? 3:2;
+            CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            CGContextRef scaled=CGBitmapContextCreate(NULL,w*factor,h*factor,8,0,rgb,kCGImageAlphaPremultipliedLast);
+            CGColorSpaceRelease(rgb);
+            if(scaled){
+                CGContextSetInterpolationQuality(scaled,kCGInterpolationHigh);
+                CGContextDrawImage(scaled,CGRectMake(0,0,w*factor,h*factor),im);
+                CGImageRef enlarged=CGBitmapContextCreateImage(scaled);
+                if(enlarged){CGImageRelease(im);im=enlarged;}
+                CGContextRelease(scaled);
+            }
+        }
+        BOOL ok=NO;
+        VNRecognizeTextRequest *req=nil;
+        for (int attempt=0;attempt<2;attempt++){
+            req=[[VNRecognizeTextRequest alloc] init];
+            req.recognitionLevel=VNRequestTextRecognitionLevelAccurate;
+            req.recognitionLanguages=attempt ? @[@"en-US",@"zh-Hans"] : @[@"zh-Hans",@"en-US"];
+            req.usesLanguageCorrection=attempt==0;
+            if(attempt){
+                // Virtual displays and machines with no usable GPU still have a CPU.
+                NSDictionary *devices=[req supportedComputeStageDevicesAndReturnError:NULL];
+                for (NSString *stage in devices){
+                    for(id device in devices[stage]){
+                        if([device isKindOfClass:NSClassFromString(@"MLCPUComputeDevice")]){
+                            [req setComputeDevice:device forComputeStage:stage]; break;
+                        }
+                    }
+                }
+            }
+            VNImageRequestHandler *handler=[[VNImageRequestHandler alloc] initWithCGImage:im options:@{}];
+            NSError *error=nil;
+            ok=[handler performRequests:@[req] error:&error];
+            if(getenv("OXPIN_METRICS"))fprintf(stderr,"[oxpin] Vision %dx%d pass=%d regions=%lu status=%ld\n",
+                w,h,attempt+1,(unsigned long)req.results.count,(long)error.code);
+            if(ok && req.results.count>0)break;
+        }
+        CGImageRelease(im);
         for(VNRecognizedTextObservation *obs in req.results){
             VNRecognizedText *item=[obs topCandidates:1].firstObject;
             if(!item.string.length)continue;

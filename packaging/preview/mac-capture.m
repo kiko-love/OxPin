@@ -146,14 +146,22 @@ static int control(const char **argv) {
         mouse(kCGEventLeftMouseDragged,x-220,y-60);
         mouse(kCGEventLeftMouseDragged,x-98,y-41);
         mouse(kCGEventLeftMouseUp,x-98,y-41);
-        for(int j=0;j<80;j++){
+        for(int j=0;j<160;j++){
             usleep(100000);
             if(board.changeCount==before)continue;
             NSString *text=[board stringForType:NSPasteboardTypeString];
+            if(text.length && ![text containsString:@"285"]){
+                printf("Vision clipboard contained %lu characters without the expected number\n",(unsigned long)text.length);
+                break;
+            }
             if([text containsString:@"285"]){
                 puts("Vision shortcut recognized Flight number 285");return 0;
             }
         }
+        NSTask *failure=[NSTask new];
+        failure.executableURL=[NSURL fileURLWithPath:@"/usr/sbin/screencapture"];
+        failure.arguments=@[@"-x",@"-m",@"dist/macos-ocr-error.png"];
+        if ([failure launchAndReturnError:nil]) [failure waitUntilExit];
         return 16;
     }
     return 13;
