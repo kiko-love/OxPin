@@ -1,0 +1,40 @@
+name: Desktop regression probes
+on:
+  push:
+    branches: [preview/desktop-platforms]
+    paths: ['.github/workflows/preview-regression.yml', 'packaging/preview/windows-probes.ps1']
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile the opt-in regression tests
+        run: |
+          cargo test --release --locked --all-features --workspace --no-run --message-format json > "$env:RUNNER_TEMP/tests.jsonl"
+          if($LASTEXITCODE){
+            Get-Content "$env:RUNNER_TEMP/tests.jsonl" | ForEach-Object {
+              $msg=$_ | ConvertFrom-Json
+              if($msg.message.level -eq 'error'){$msg.message.rendered}
+            }
+            throw 'Regression test compilation failed'
+          }
+      - name: Run isolated GPU, UIA, capture, export and OCR probes
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: ./packaging/preview/windows-probes.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: evidence-Windows-probes
+          path: dist/probes/*.png
+          if-no-files-found: ignore
+          retention-days: 7
