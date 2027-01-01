@@ -1,5 +1,15 @@
 # 测试与性能测量
 
+## 三端回归
+
+主分支与面向主分支的 PR 在 Windows、macOS、Ubuntu 分别构建。macOS 和 Linux 使用同一批合成的混排表格逐格核对识别结果。Windows 另行验证 ZIP 内的程序、离线模型、源码、使用说明图片及 SHA-256。
+
+需要鼠标、键盘、系统授权框或虚拟显示器的测试在 `preview/desktop-platforms` 的隔离虚拟机运行，勿在个人桌面运行。使用主仓库 [Windows 安装与桌面检查](https://github.com/kiko-love/OxPin/actions/workflows/windows-setup.yml)、[专项回归](https://github.com/kiko-love/OxPin/actions/workflows/preview-regression.yml)和 [macOS、Linux 构建与桌面检查](https://github.com/kiko-love/OxPin/actions/workflows/platforms.yml)。平台要求见[安装说明](../packaging/preview/README.md)。
+
+README 中的跨屏原图、控件和表格来自[桌面测试](https://github.com/kiko-love/OxPin/actions/runs/53096494635)，深色标注来自 [Windows 专项测试](https://github.com/kiko-love/OxPin/actions/runs/53096494694)。两次运行均使用 `c5aa45c`。合成内容和虚拟显示器无法覆盖真实照片、所有控件框架或实体多屏硬件。
+
+## Windows 本地检查
+
 以下命令从仓库根目录在 Windows PowerShell 或 PowerShell 7 中运行。开发环境和常规检查见[贡献指南](../CONTRIBUTING.md)。普通 `cargo test` 会跳过需要图形环境、真实桌面或 OCR 语言包的测试。单独运行下列项目，避免测试窗口争用消息泵。
 
 Windows CI 还会解压便携包，核对 SHA-256、程序、模型和对应源码。在 GitHub 托管的 Windows 虚拟机中，CI 从解压目录启动 OxPin，检查消息循环、本地数据库初始化及启动后 5 秒内是否提前退出。这个步骤不触发截图或读取剪贴板。

@@ -1,16 +1,16 @@
 # 参与 OxPin
 
-欢迎用中文或英文提交 Issue 和 Pull Request。English reports and pull requests are welcome. Include your Windows version, display scale, steps to reproduce, and what you verified. Please use synthetic screenshots and read the [security policy](SECURITY.md) before sharing sensitive reports.
+欢迎用中文或英文提交 Issue 和 Pull Request。English reports and pull requests are welcome. Include your OS version and desktop session, display scale, steps to reproduce, and what you verified. Please use synthetic screenshots and read the [security policy](SECURITY.md) before sharing sensitive reports.
 
 ## 提交反馈
 
-- 缺陷报告请给出 OxPin 版本或提交号、Windows 版本、主屏分辨率、缩放比例、复现步骤和预期结果。控件吸附问题请注明目标应用及控件类型。
+- 缺陷报告请给出 OxPin 版本或提交号、系统版本、桌面会话（如 GNOME Wayland）、主屏分辨率、缩放比例、复现步骤和预期结果。控件吸附问题请注明目标应用及控件类型。
 - 性能问题请区分取图、首帧、吸附和导出，提供测量范围与样本数。详见[测试说明](docs/TESTING.md)。
 - 使用虚构内容复现。不要上传聊天、账号、凭据、未处理的日志或完整配置。疑似安全问题请按[安全报告](SECURITY.md)私下处理。
 
 ## 本地开发
 
-按 [README](README.md#从源码运行) 配置 Windows MSVC 环境。Rustup 根据仓库配置安装工具链、rustfmt 和 Clippy。建议从最新的 `main` 创建短期分支。先读[架构说明](docs/ARCHITECTURE.md)，再改动对应的模块。
+按 [README](README.md#从源码运行) 配置对应平台的构建环境。下列 PowerShell 命令以 Windows 为例。Rustup 根据仓库配置安装工具链、rustfmt 和 Clippy。建议从最新的 `main` 创建短期分支。先读[架构说明](docs/ARCHITECTURE.md)，再改动对应的模块。
 
 在仓库根目录运行：
 
