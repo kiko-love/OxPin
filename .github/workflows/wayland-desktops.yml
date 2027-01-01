@@ -35,7 +35,7 @@ jobs:
             packages=(kwin-wayland plasma-workspace xdg-desktop-portal-kde qtwayland5 breeze)
           fi
           sudo apt-get update -qq
-          sudo apt-get install -yq --no-install-recommends "${packages[@]}" xvfb xauth openbox xdotool xclip imagemagick dbus-x11 libgl1-mesa-dri mesa-vulkan-drivers pipewire-bin wireplumber xdg-desktop-portal-gtk gir1.2-gtk-3.0 python3-gi ./dist/*.deb
+          sudo apt-get install -yq --no-install-recommends "${packages[@]}" xvfb x11-utils xauth openbox xdotool xclip imagemagick dbus-x11 libgl1-mesa-dri mesa-vulkan-drivers pipewire-bin wireplumber xdg-desktop-portal-gtk gir1.2-gtk-3.0 python3-gi ./dist/*.deb
       - name: Test capture via a real Wayland session and desktop permission UI
         env:
           LAB_RUNNER: ${{ runner.environment }}

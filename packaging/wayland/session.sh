@@ -9,14 +9,14 @@ unset WAYLAND_DISPLAY SWAYSOCK
 export LIBGL_ALWAYS_SOFTWARE=1 XDG_CURRENT_DESKTOP="$DESKTOP" XDG_SESSION_TYPE=wayland
 export OXPIN_METRICS=1 RUST_BACKTRACE=1
 log=$RUNNER_TEMP/log
-mkdir -p "$log" "$HOME/Pictures" "$HOME/.config/xdg-desktop-portal"
+mkdir -p "$HOME/.local/share" "$log" "$HOME/Pictures" "$HOME/.config/xdg-desktop-portal"
 shot(){ DISPLAY="$outer" import -window root "dist/$DESKTOP-$1.png"; }
 trap 'shot end || true; tail -n 35 "$log"/* || true' EXIT
 openbox >"$log/openbox" 2>&1 &
 sleep .5
 pipewire >"$log/pipewire" 2>&1 &
 if [[ $DESKTOP == GNOME ]]; then
-    export MUTTER_DEBUG_DUMMY_MODE_SPECS=1280x800
+    export GNOME_SHELL_SLOWDOWN_FACTOR=2 MUTTER_DEBUG_DUMMY_MODE_SPECS=1280x800
     gnome-shell --version
     gnome-shell --nested --wayland --wayland-display=wayland-lab --no-x11 >"$log/compositor" 2>&1 &
 else
@@ -54,13 +54,15 @@ shot source
 oxpin --capture &
 sleep 3
 shot chooser
-xd key Return
-sleep 2
-shot response
-if ! grep -q 'capture=' "$log/oxpin"; then
-    xd key Return
-    sleep 2
+if [[ $DESKTOP == GNOME ]]; then
+    xd key c sleep .5 key Return
+else
+    # Plasma 5.27: disable the cursor and click Take in the system dialog.
+    xd mousemove 742 548 click 1 sleep .3 mousemove 971 678 click 1
 fi
+sleep 3
+shot response
+if [[ $DESKTOP == KDE ]]; then xd mousemove 797 679 click 1; sleep 2; fi
 grep 'capture=' "$log/oxpin"
 xd mousemove 620 410 mousedown 1 sleep .12 mousemove 799 530 sleep .2 mousemove 1040 690 sleep .1 mouseup 1
 sleep 1
