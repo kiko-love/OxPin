@@ -29,6 +29,7 @@ static CaptureGrid current_grid(void) {
     return (CaptureGrid){primary,display_scale(primary)};
 }
 static double scale(void) {return current_grid().density;}
+float ox_density(void) {return atomic_load(&active).density;}
 void ox_begin_capture(void) {
     CGDirectDisplayID id=CGMainDisplayID();
     CGEventRef event=CGEventCreate(NULL);
@@ -45,7 +46,18 @@ static void pixel_rect(CGRect b,int *r) {
 }
 bool ox_display(int *r){
     CaptureGrid grid=current_grid();
-    ox_pixels(CGDisplayBounds(grid.display),grid.density,r);
+    CGRect bounds=CGDisplayBounds(grid.display);
+    CGDirectDisplayID ids[32]; uint32_t count=0;
+    if(CGGetActiveDisplayList(32,ids,&count)==kCGErrorSuccess){
+        for(uint32_t i=0;i<count;i++){
+            if(!CGDisplayMirrorsDisplay(ids[i]))bounds=CGRectUnion(bounds,CGDisplayBounds(ids[i]));
+        }
+    }
+    ox_pixels(bounds,grid.density,r);
+    // A sparse arrangement can exceed the renderer's texture/buffer limit.
+    // Preserve capture of the active screen instead of allocating a giant gap.
+    if(r[2]>16384 || r[3]>16384 || (int64_t)r[2]*r[3]>100000000)
+        ox_pixels(CGDisplayBounds(grid.display),grid.density,r);
     return r[2]>0 && r[3]>0;
 }
 int ox_monitors(int *rects,int capacity) {
@@ -58,17 +70,9 @@ int ox_monitors(int *rects,int capacity) {
     }
     return n;
 }
-bool ox_capture(int x,int y,int w,int h,uint8_t *out){
-    @autoreleasepool {
-        if(!CGPreflightScreenCaptureAccess()&&!CGRequestScreenCaptureAccess())return false;
-        CaptureGrid grid=current_grid();
-        CGDirectDisplayID displayID=grid.display;
-        int bounds[4]; ox_pixels(CGDisplayBounds(displayID),grid.density,bounds);
-        if(x<bounds[0] || y<bounds[1] || (int64_t)x+w>bounds[0]+bounds[2] || (int64_t)y+h>bounds[1]+bounds[3])return false;
-        x-=bounds[0]; y-=bounds[1];
-        // ScreenCaptureKit replies on a system queue. Only wait on the capture
-        // worker, and retain no caller memory in case a callback arrives late.
-        const int width=bounds[2],height=bounds[3];
+// Request each display at native resolution. ScreenCaptureKit callbacks own
+// their results and never touch the caller's destination on timeout.
+static id display_image(CGDirectDisplayID displayID,CGRect logical,int width,int height){
         __block id snapshot=nil;
         dispatch_semaphore_t done=dispatch_semaphore_create(0);
         void (^fallback)(void)=^{
@@ -92,7 +96,7 @@ bool ox_capture(int x,int y,int w,int h,uint8_t *out){
         // The rect API needs no window enumeration. Older systems and mixed
         // Retina layouts that produce a different raster use the display filter.
         if (@available(macOS 15.2, *)) {
-            [SCScreenshotManager captureImageInRect:CGDisplayBounds(displayID)
+            [SCScreenshotManager captureImageInRect:logical
                 completionHandler:^(CGImageRef image,NSError *error){
                     if(error || !image || CGImageGetWidth(image)!=(size_t)width || CGImageGetHeight(image)!=(size_t)height){
                         fallback(); return;
@@ -101,18 +105,58 @@ bool ox_capture(int x,int y,int w,int h,uint8_t *out){
                     dispatch_semaphore_signal(done);
                 }];
         } else {fallback();}
-        if(dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC)))return false;
-        CGImageRef image=(__bridge CGImageRef)snapshot;
-        if(!image)return false;
+        if(dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC)))return nil;
+        return snapshot;
+}
+typedef struct {CGDirectDisplayID id; CGRect logical, pixels;} Tile;
+bool ox_capture(int x,int y,int w,int h,uint8_t *out){
+    @autoreleasepool {
+        if(!CGPreflightScreenCaptureAccess()&&!CGRequestScreenCaptureAccess())return false;
+        double density=scale();
+        CGDirectDisplayID ids[32];uint32_t count=0;
+        if(CGGetActiveDisplayList(32,ids,&count)!=kCGErrorSuccess)return false;
+        CGRect crop=CGRectMake(x,y,w,h);
+        Tile tiles[32];size_t used=0;
+        for(uint32_t i=0;i<count;i++){
+            if(CGDisplayMirrorsDisplay(ids[i]))continue;
+            CGRect logical=CGDisplayBounds(ids[i]);
+            int r[4];ox_pixels(logical,density,r);
+            CGRect pixels=CGRectMake(r[0],r[1],r[2],r[3]);
+            if(!CGRectIntersectsRect(pixels,crop))continue;
+            tiles[used++]=(Tile){ids[i],logical,pixels};
+        }
+        if(!used)return false;
+        // dispatch_apply joins before the stack arrays leave scope. Draw the
+        // retained images on one worker to keep the bitmap context serial.
+        __strong id images[32]={nil};
+        id __strong *results=images;
+        const Tile *parts=tiles;
+        void (^read)(size_t)=^(size_t i){
+            @autoreleasepool {
+                Tile tile=parts[i];
+                int native[4];ox_pixels(tile.logical,display_scale(tile.id),native);
+                results[i]=display_image(tile.id,tile.logical,native[2],native[3]);
+            }
+        };
+        if(used==1)read(0);
+        else dispatch_apply(used,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),read);
+        for(size_t i=0;i<used;i++)if(!images[i])return false;
         CGColorSpaceRef color=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         CGContextRef ctx=CGBitmapContextCreate(out,w,h,8,w*4,color,kCGImageAlphaPremultipliedFirst|kCGBitmapByteOrder32Little);
         CGColorSpaceRelease(color);
-        if(ctx){
-            CGContextSetBlendMode(ctx,kCGBlendModeCopy);
-            CGContextDrawImage(ctx,CGRectMake(-x,h+y-bounds[3],bounds[2],bounds[3]),image);
-            CGContextRelease(ctx);
+        if(!ctx)return false;
+        CGContextSetBlendMode(ctx,kCGBlendModeCopy);
+        CGContextClearRect(ctx,CGRectMake(0,0,w,h));
+        for(size_t i=0;i<used;i++){
+            CGRect b=tiles[i].pixels;
+            CGImageRef image=(__bridge CGImageRef)images[i];
+            // Preserve exact samples when replicating 1x pixels on a 2x grid.
+            // Downsample only the peer when the gesture starts on a 1x screen.
+            CGContextSetInterpolationQuality(ctx,CGImageGetWidth(image)>b.size.width?kCGInterpolationHigh:kCGInterpolationNone);
+            CGContextDrawImage(ctx,CGRectMake(b.origin.x-x,h+y-CGRectGetMaxY(b),b.size.width,b.size.height),image);
         }
-        return ctx!=NULL;
+        CGContextRelease(ctx);
+        return true;
     }
 }
 bool ox_cursor(int *pt){

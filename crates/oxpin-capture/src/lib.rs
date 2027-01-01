@@ -283,6 +283,9 @@ fn synthetic_crop_timings() {
 #[cfg(target_os = "linux")]
 pub mod wayland;
 
+#[cfg(target_os = "macos")]
+pub use oxpin_native::capture_density;
+
 pub fn is_wayland() -> bool {
     #[cfg(target_os = "linux")]
     {

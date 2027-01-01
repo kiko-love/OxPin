@@ -103,6 +103,15 @@ impl OverlayWindow {
     /// Wayland may grant a combined portal image or a buffer at a fractional
     /// output scale. Fit it without stretching and always export original pixels.
     pub(super) fn frame_scale(&self, w: &Window) -> f32 {
+        // A spanning NSWindow can adopt the peer's backing scale. Input,
+        // annotations and exported pixels must stay on the invocation grid.
+        #[cfg(target_os = "macos")]
+        {
+            let density = oxpin_capture::capture_density();
+            if density > 0. {
+                return density;
+            }
+        }
         if oxpin_capture::is_wayland() {
             let v = w.viewport_size();
             let (width, height) = (f32::from(v.width), f32::from(v.height));

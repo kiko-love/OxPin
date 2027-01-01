@@ -11,6 +11,9 @@ int ox_window_controls(uint32_t pid,int x,int y,int *rects,int capacity);
 // >0 file selected, 0 dismissed, <0 error or timeout.
 int ox_portal_path(char *path,int capacity);
 #endif
+#ifdef __APPLE__
+float ox_density(void);
+#endif
 void ox_begin_capture(void);
 bool ox_display(int *bounds);
 int ox_monitors(int *rects, int capacity);

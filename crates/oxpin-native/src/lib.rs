@@ -19,6 +19,8 @@ unsafe extern "C" {
     fn ox_portal_path(path: *mut c_char, capacity: i32) -> i32;
     fn ox_start();
     fn ox_begin_capture();
+    #[cfg(target_os = "macos")]
+    fn ox_density() -> f32;
     fn ox_monitors(rects: *mut i32, capacity: i32) -> i32;
     fn ox_controls(x: i32, y: i32, window: isize, rects: *mut i32, capacity: i32) -> i32;
     fn ox_display(bounds: *mut i32) -> bool;
@@ -80,6 +82,11 @@ pub fn controls([x, y]: [i32; 2], window: isize) -> Vec<[i32; 4]> {
     out[..n.clamp(0, 20) as usize].to_vec()
 }
 
+#[cfg(target_os = "macos")]
+pub fn capture_density() -> f32 {
+    // SAFETY: atomic scalar from the frozen capture grid. No AppKit calls.
+    unsafe { ox_density() }
+}
 pub fn display() -> Option<[i32; 4]> {
     let mut rect = [0; 4];
     unsafe { ox_display(rect.as_mut_ptr()) }.then_some(rect)

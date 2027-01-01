@@ -21,7 +21,7 @@ static void mouse(CGEventType type, int x, int y) {
     CFRelease(e);
     usleep(150000);
 }
-static int selection(pid_t pid, bool secondary) {
+static int selection(pid_t pid, bool secondary, bool crossing) {
     if (!CGPreflightPostEventAccess()) {
         puts("Selection not tested: guest lacks input permission");
         return 19;
@@ -39,20 +39,34 @@ static int selection(pid_t pid, bool secondary) {
         top=CGDisplayBounds(target).origin.y+184;
     }
     CGRect screen=CGDisplayBounds(target);
-    mouse(kCGEventMouseMoved,left,top);
+    if(crossing){left=-350;top=212;}
+    int dx=crossing?680:420,dy=crossing?226:280;
+    bool reverse=crossing && !secondary;
+    int startX=reverse?left+dx:left,endX=reverse?left:left+dx;
+    mouse(kCGEventMouseMoved,startX,top);
     usleep(300000);
     ox_begin_capture();
     int display[4];
     if (!ox_display(display)) return 7;
-    double scale = (double)display[2] / screen.size.width;
+    double scale = ox_density();
+    if(scale!=(secondary?2:1))return 18;
+    CGRect panel=CGRectMake(display[0]/scale,display[1]/scale,display[2]/scale,display[3]/scale);
+    if(!CGRectContainsRect(panel,screen))return 18;
     int regions[64];
     int n=ox_monitors(regions,16);
     printf("Capture display: %d,%d %dx%d @ %.2fx monitors=%d\n",display[0],display[1],display[2],display[3],scale,n);
     if(secondary && (scale!=2 || n<2 || display[0]>=0))return 18;
-    const int width = (int)round(420*scale)+1, height = (int)round(280*scale)+1;
+    const int width = (int)round(dx*scale)+1, height = (int)round(dy*scale)+1;
     NSMutableData *expected = [NSMutableData dataWithLength:(size_t)width*height*4];
     if (!ox_capture(lround(left*scale),lround(top*scale),width,height,expected.mutableBytes)) return 7;
-    if(secondary){
+    if(crossing) {
+        if(n!=2 || display[0]>=0)return 30;
+        int seam=lround(-left*scale);
+        const uint8_t *p=expected.bytes;
+        const uint8_t *a=p+((height/2)*width+seam-1)*4,*b=a+4;
+        if(a[0]<=a[2]+12 || b[2]<=b[0]+12)return 31;
+        printf("Cross-screen %.0fx seam at %d BGRA %d,%d,%d to %d,%d,%d\\n",scale,seam,a[0],a[1],a[2],b[0],b[1],b[2]);
+    } else if(secondary){
         const uint8_t *p=expected.bytes;
         size_t paper=0,ink=0;
         for(size_t i=0;i<expected.length;i+=4){
@@ -74,7 +88,7 @@ static int selection(pid_t pid, bool secondary) {
                 && rect.size.width>=screen.size.width &&
                 rect.size.height>=screen.size.height) {
                 printf("Overlay origin: %.0f,%.0f\n",rect.origin.x,rect.origin.y);
-                if(!CGRectEqualToRect(screen,rect))continue;
+                if(!CGRectEqualToRect(panel,rect))continue;
                 overlay=true;
             }
         }
@@ -84,14 +98,15 @@ static int selection(pid_t pid, bool secondary) {
         return 4;
     }
     sleep(1);
-    mouse(kCGEventLeftMouseDown,left,top);
-    mouse(kCGEventLeftMouseDragged,left+190,top+122);
-    mouse(kCGEventLeftMouseDragged,left+420,top+280);
-    mouse(kCGEventLeftMouseUp,left+420,top+280);
+    mouse(kCGEventLeftMouseDown,startX,top);
+    for(int step=1;step<=4;step++)
+        mouse(kCGEventLeftMouseDragged,startX+(endX-startX)*step/4,top+dy*step/4);
+    mouse(kCGEventLeftMouseUp,endX,top+dy);
     sleep(1);
     NSTask *picture=[NSTask new];
     picture.executableURL=[NSURL fileURLWithPath:@"/usr/sbin/screencapture"];
     picture.arguments=secondary ? @[@"-x",@"-D",@"2",@"dist/macos-retina.png"] : @[@"-x",@"-m",@"dist/macos-selection.png"];
+    if(crossing)picture.arguments=@[@"-x",@"-D",secondary?@"2":@"1",secondary?@"dist/macos-left.png":@"dist/macos-right.png"];
     if ([picture launchAndReturnError:nil]) [picture waitUntilExit];
     key(8,kCGEventFlagMaskCommand);
     for(int i=0;i<40;i++) {
@@ -103,6 +118,10 @@ static int selection(pid_t pid, bool secondary) {
         NSBitmapImageRep *image=[NSBitmapImageRep imageRepWithData:png];
         printf("F1 drag and Cmd+C clipboard: %ld x %ld\n",(long)image.pixelsWide,(long)image.pixelsHigh);
         if (image.pixelsWide!=width || image.pixelsHigh!=height) return 5;
+        if(crossing){
+            NSString *name=secondary?@"dist/macos-cross-2x.png":@"dist/macos-cross-1x.png";
+            if(![[image representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:name atomically:YES])return 32;
+        }
         CGImageRef cg=image.CGImage;
         if(!cg) return 5;
         size_t w=CGImageGetWidth(cg),h=CGImageGetHeight(cg);
@@ -121,6 +140,7 @@ static int selection(pid_t pid, bool secondary) {
             if (memcmp(a+4*(y*width+x),b+4*(y*w+x),3))changed++;
         }
         printf("Clipboard vs source: %zu of %d RGB pixels differ\n",changed,width*height);
+        if(crossing)return changed==0?0:33;
         // Ignore tiny antialiasing fluctuations, but reject shifted windows or tinted crops.
         return changed*100 <= (size_t)width*height ? 0 : 10;
     }
@@ -249,9 +269,12 @@ int main(int argc, const char **argv) {
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
             @autoreleasepool {
                 if(argc==6)exit(control(argv));
-                if(argc==3)exit(selection(atoi(argv[1]),true));
+                if(argc==3) {
+                    bool reverse=!strcmp(argv[2],"--right");
+                    exit(selection(atoi(argv[1]),!reverse,reverse || !strcmp(argv[2],"--left")));
+                }
                 int result=probe();
-                exit(result ? result : selection(atoi(argv[1]),false));
+                exit(result ? result : selection(atoi(argv[1]),false,false));
             }
         });
         dispatch_main();
