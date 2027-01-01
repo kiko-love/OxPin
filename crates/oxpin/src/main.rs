@@ -1,5 +1,8 @@
 //! 系统资源和 GPUI Kit 共用主线程消息泵，UIA 与截图处理运行在独立线程。
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(windows, not(debug_assertions), not(test)),
+    windows_subsystem = "windows"
+)]
 mod controller;
 #[cfg(target_os = "linux")]
 mod linux_actions;

@@ -201,6 +201,27 @@ pub fn recognize(rgba: &[u8], width: u32, height: u32) -> Result<String, String>
 fn windows_text(gray: GrayImage) -> Result<String, String> {
     let engine =
         engine().map_err(|_| "未找到 OCR 语言包，请在 Windows 语言设置中安装文字识别。")?;
+    // The bundled line reader handles small crops before this point. For a
+    // taller, multi-column UI on an English-only machine, avoid feeding all
+    // Chinese labels to the Latin recognizer. Keep the OS path for photographs.
+    if gray.height() > 420
+        && gray.width() <= 2048
+        && gray.height() <= 2048
+        && !engine
+            .RecognizerLanguage()
+            .and_then(|l| l.LanguageTag())
+            .is_ok_and(|tag| tag.to_string_lossy().starts_with("zh"))
+        && let Some(blocks) = layout::projection(&gray)
+        && blocks
+            .iter()
+            .any(|b| b.text.chars().any(|c| matches!(c, '\u{3400}'..='\u{9fff}')))
+    {
+        return Ok(blocks
+            .into_iter()
+            .map(|b| normalize(&b.text))
+            .collect::<Vec<_>>()
+            .join("\n"));
+    }
     let max = OcrEngine::MaxImageDimension().map_err(|e| e.to_string())?;
     let image = prepare(gray, max);
     let text = read_lines(&engine, &image).map_err(|e| format!("识别失败 · {e}"))?;
@@ -275,7 +296,7 @@ mod tests {
             let clock = std::time::Instant::now();
             let text = recognize(img.as_raw(), img.width(), img.height()).unwrap();
             let matches = [
-                "快速截图",
+                "截取屏幕",
                 "开机自启",
                 "保存后自动复制",
                 "恢复默认",

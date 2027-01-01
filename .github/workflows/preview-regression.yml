@@ -17,6 +17,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b16059dc9787cf9dc238611cd629b65ccd975452
+          path: fixtures
+          sparse-checkout: scripts/lab
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: probe-cache
+        with:
+          path: target/release
+          key: win-probes-v1-${{ hashFiles('Cargo.lock','rust-toolchain.toml') }}
       - name: Compile the opt-in regression tests
         run: |
           cargo test --release --locked --all-features --workspace --no-run --message-format json > "$env:RUNNER_TEMP/tests.jsonl"
@@ -27,6 +38,11 @@ jobs:
             }
             throw 'Regression test compilation failed'
           }
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: steps.probe-cache.outputs.cache-hit != 'true'
+        with:
+          path: target/release
+          key: win-probes-v1-${{ hashFiles('Cargo.lock','rust-toolchain.toml') }}
       - name: Run isolated GPU, UIA, capture, export and OCR probes
         env:
           LAB_RUNNER: ${{ runner.environment }}

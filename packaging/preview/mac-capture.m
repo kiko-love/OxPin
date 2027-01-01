@@ -131,6 +131,15 @@ static int control(const char **argv) {
         NSBitmapImageRep *image=[NSBitmapImageRep imageRepWithData:png];
         printf("AppKit click clipboard: %ld x %ld\n",(long)image.pixelsWide,(long)image.pixelsHigh);
         if(image.pixelsWide!=w || image.pixelsHigh!=h)return 12;
+        // Check actual focus after closing; don't let the probe raise the fixture.
+        for(int j=0;j<24;j++){
+            usleep(100000);
+            if(NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier!=atoi(argv[1]))break;
+        }
+        if(NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier==atoi(argv[1])){
+            puts("Focus did not return to the document");return 17;
+        }
+        puts("Restored focus to the source application");
         before=board.changeCount;
         mouse(kCGEventMouseMoved,x-350,y-78);
         CGKeyCode codes[]={59,58,17,17,58,59};

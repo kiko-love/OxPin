@@ -210,6 +210,23 @@ void ox_show(Id id,bool visible){
     if(visible){[NSApp activateIgnoringOtherApps:YES];[win makeKeyAndOrderFront:nil];}
     else [win orderOut:nil];
 }
+// Activating a screenshot window must not bring the settings window in
+// front of the user's document once the overlay is dismissed.
+static void return_focus_on_close(NSWindow *panel) {
+    NSRunningApplication *source=NSWorkspace.sharedWorkspace.frontmostApplication;
+    if(!source || source.processIdentifier==NSProcessInfo.processInfo.processIdentifier)return;
+    NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+    __block id token=nil;
+    token=[center addObserverForName:NSWindowWillCloseNotification object:panel queue:nil
+        usingBlock:^(NSNotification *note){
+            [center removeObserver:token];
+            token=nil;
+            if(!source.terminated && NSApp.active && (!NSApp.keyWindow || note.object==NSApp.keyWindow)){
+                [NSApp yieldActivationToApplication:source];
+                [source activateWithOptions:0];
+            }
+        }];
+}
 void ox_place(Id id,const int *r,bool overlay){
     NSWindow *win=window(id);if(!win)return;
     double s=scale();
@@ -222,7 +239,7 @@ void ox_place(Id id,const int *r,bool overlay){
     win.hasShadow=!overlay;
     if(overlay)win.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary;
     [win setFrame:ox_appkit_rect(r,s,CGDisplayBounds(CGMainDisplayID()).size.height) display:YES];
-    if(overlay)ox_show(id,true);else [win orderFront:nil];
+    if(overlay){return_focus_on_close(win);ox_show(id,true);}else [win orderFront:nil];
 }
 void ox_style(Id id,uint8_t alpha,bool pass){
     NSWindow *win=window(id);win.alphaValue=alpha/255.0;win.ignoresMouseEvents=pass;

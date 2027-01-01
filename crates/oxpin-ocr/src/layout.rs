@@ -1,5 +1,5 @@
 //! Text locations in selection-local *physical* pixels. No work is scheduled
-//! until the user opens the inspector. Keep this path out of quick OCR.
+//! until the user explicitly requests OCR or opens the inspector.
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -161,7 +161,7 @@ fn clear_rules(line: &mut [u8], background: u8) {
 // Projection for clean forms and tabular screenshots, including mixed-script
 // systems with no matching OCR pack. Suppress full-width/height rules first.
 #[cfg(windows)]
-fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
+pub(super) fn projection(gray: &GrayImage) -> Option<Vec<Block>> {
     let (w, h) = gray.dimensions();
     if w < 12 || h < 10 || w > 5000 || h > 5000 {
         return None;

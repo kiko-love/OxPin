@@ -16,6 +16,7 @@ partial class DesktopLab {
         thread.Start();
         if(!shown.WaitOne(8000))return 92;
         name="OxPin";
+        if(suite=="Fixture"){Focus();Thread.Sleep(600000);return 0;}
         if(suite=="Quick")return Quick();
         if(suite=="Studio")return Studio();
         Focus();

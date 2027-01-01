@@ -1,31 +1,19 @@
 #Requires -Version 7
-param([switch]$Fixture)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:LAB_RUNNER -ne 'github-hosted' -or
     $env:GITHUB_REPOSITORY -ne 'kiko-love/OxPin' -or $env:GITHUB_REF -ne 'refs/heads/preview/desktop-platforms' -or
     !$IsWindows -or ![Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) {
     throw 'Requires the isolated preview desktop'
 }
-if ($Fixture) {
-    Add-Type -AssemblyName System.Windows.Forms
-    $form=[Windows.Forms.Form]::new()
-    $form.Text='Harbor | Weekly shipments'
-    $form.Width=720
-    $form.Height=480
-    $form.StartPosition='CenterScreen'
-    $group=[Windows.Forms.GroupBox]::new()
-    $group.Text='Weekly shipments'
-    $group.Dock='Fill'
-    $form.Controls.Add($group)
-    foreach ($index in 0..39) {
-        $button=[Windows.Forms.Button]::new()
-        $button.Text="Flight $(285+$index)"
-        $button.SetBounds(12+($index%5)*136,22+[math]::Floor($index/5)*50,122,42)
-        $group.Controls.Add($button)
-    }
-    [Windows.Forms.Application]::Run($form)
-    return
-}
+$dir = Join-Path $env:RUNNER_TEMP 'desktop-lab'
+[void][IO.Directory]::CreateDirectory($dir)
+$hostPath = Join-Path $dir 'DesktopLab.exe'
+$wpf = "$env:WinDir\Microsoft.NET\Framework64\v4.0.30319\WPF"
+$entry=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../windows/PreviewLab.cs')).ProviderPath
+$compiler=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -find 'MSBuild\**\Roslyn\csc.exe' | Select-Object -First 1
+if (!$compiler) { throw 'Missing Roslyn compiler' }
+& $compiler /utf8output /nologo /codepage:65001 /target:exe /main:PreviewLab $entry /optimize+ /reference:System.Drawing.dll /reference:System.Windows.Forms.dll "/reference:$wpf\UIAutomationClient.dll" "/reference:$wpf\UIAutomationTypes.dll" "/reference:$wpf\WindowsBase.dll" "/out:$hostPath" "$PWD\fixtures\scripts\lab\DesktopLab.cs" "$PWD\fixtures\scripts\lab\Scenes.cs" "$PWD\fixtures\scripts\lab\Quick.cs" "$PWD\fixtures\scripts\lab\Studio.cs"
+if ($LASTEXITCODE) { throw 'Lab build failed' }
 ./scripts/New-OcrSamples.ps1
 ./scripts/New-MixedSamples.ps1
 ./scripts/New-FormSamples.ps1
@@ -41,7 +29,7 @@ Get-Content "$env:RUNNER_TEMP/tests.jsonl" | ForEach-Object {
     $msg=$_ | ConvertFrom-Json
     if($msg.executable -and $msg.profile.test){$bins[$msg.target.name]=$msg.executable}
 }
-$fixtureApp=Start-Process pwsh -ArgumentList @('-NoProfile','-STA','-File',$PSCommandPath,'-Fixture') -PassThru -WindowStyle Hidden
+$fixtureApp=Start-Process -FilePath $hostPath -ArgumentList 'Fixture' -WindowStyle Hidden -PassThru
 try {
     Start-Sleep -Seconds 3
     if($fixtureApp.HasExited){throw 'Missing accessibility fixture'}
