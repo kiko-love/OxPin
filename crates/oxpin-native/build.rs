@@ -8,6 +8,7 @@ fn main() {
                 "x11",
                 "xrandr",
                 "atspi-2",
+                "libportal",
                 "xext",
                 "xtst",
                 "libsecret-1",

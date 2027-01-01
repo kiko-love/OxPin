@@ -8,6 +8,8 @@ type Word = unsafe extern "C" fn(*mut c_void, *const c_char, i32, i32, i32, i32)
 unsafe extern "C" {
     #[cfg(target_os = "macos")]
     fn ox_handle(view: *mut c_void) -> isize;
+    #[cfg(target_os = "linux")]
+    fn ox_portal_path(path: *mut c_char, capacity: i32) -> bool;
     fn ox_start();
     fn ox_begin_capture();
     fn ox_monitors(rects: *mut i32, capacity: i32) -> i32;
@@ -254,4 +256,16 @@ mod tests {
         assert!(recognize(&[0; 4], 10, 12).is_err());
         assert!(capture([0, 0, i32::MAX, i32::MAX]).is_none());
     }
+}
+#[cfg(target_os = "linux")]
+pub fn portal_screenshot() -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut path = [0u8; 4096];
+    // The blocking portal request runs on the capture worker, never the UI.
+    if !unsafe { ox_portal_path(path.as_mut_ptr().cast(), path.len() as i32) } {
+        return None;
+    }
+    let path = std::ffi::OsStr::from_bytes(CStr::from_bytes_until_nul(&path).ok()?.to_bytes());
+    let path = std::path::Path::new(path);
+    (path.is_absolute() && path.is_file()).then(|| path.to_path_buf())
 }

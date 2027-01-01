@@ -29,6 +29,10 @@ impl Screen {
     }
     #[cfg(unix)]
     pub fn bounds() -> Self {
+        #[cfg(target_os = "linux")]
+        if crate::is_wayland() {
+            return crate::wayland::bounds().unwrap_or_default();
+        }
         let [x, y, w, h] = oxpin_native::display().unwrap_or_default();
         Self { x, y, w, h }
     }

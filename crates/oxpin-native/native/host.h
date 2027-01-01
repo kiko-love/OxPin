@@ -6,6 +6,9 @@
 typedef intptr_t Id;
 typedef void (*Word)(void *, const char *, int, int, int, int);
 void ox_start(void);
+#ifdef __linux__
+bool ox_portal_path(char *path,int capacity);
+#endif
 void ox_begin_capture(void);
 bool ox_display(int *bounds);
 int ox_monitors(int *rects, int capacity);

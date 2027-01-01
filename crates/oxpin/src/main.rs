@@ -1,6 +1,8 @@
 //! 系统资源和 GPUI Kit 共用主线程消息泵，UIA 与截图处理运行在独立线程。
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod controller;
+#[cfg(target_os = "linux")]
+mod wayland;
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -19,14 +21,21 @@ fn main() -> anyhow::Result<()> {
     oxpin_system::initialize_dpi();
     // X11 serves selection data from its owner until the last Clipboard is dropped.
     #[cfg(target_os = "linux")]
-    let _clipboard_owner = arboard::Clipboard::new().context("无法连接 X11 剪贴板")?;
+    let _clipboard_owner = (!oxpin_capture::is_wayland())
+        .then(arboard::Clipboard::new)
+        .transpose()
+        .context("无法连接 X11 剪贴板")?;
+    let (events, inbox) = async_channel::unbounded();
+    #[cfg(target_os = "linux")]
+    if oxpin_capture::is_wayland() && !wayland::attach(events.clone())? {
+        return Ok(());
+    }
     let (mut config, _) = oxpin_config::load_or_default();
     let db_path = dirs::data_local_dir()
         .context("无法定位本地数据目录")?
         .join("OxPin")
         .join("oxpin.db");
     let storage = oxpin_storage::Storage::open(&db_path).context("打开本地存储失败")?;
-    let (events, inbox) = async_channel::unbounded();
     let (controller, rx) = mpsc::channel();
     let (snap_tx, snap_rx) = async_channel::bounded(1);
     let ui = events.clone();
@@ -54,19 +63,24 @@ fn main() -> anyhow::Result<()> {
 
     let requested = config.hotkey_capture.clone();
     let mut warning = None;
-    let hotkey = oxpin_system::HotkeyManager::new(&requested).or_else(|err| {
-        for fallback in ["Ctrl+Alt+O", "Ctrl+Shift+F11", "Alt+Shift+F10"] {
-            if let Ok(manager) = oxpin_system::HotkeyManager::new(fallback) {
-                config.hotkey_capture = fallback.into();
-                warning = Some(format!(
-                    "{requested} 无法注册，当前使用 {fallback}。可在「截图」中更换。"
-                ));
-                return Ok(manager);
+    let native_keys = !oxpin_capture::is_wayland();
+    let hotkey = if native_keys {
+        Some(oxpin_system::HotkeyManager::new(&requested).or_else(|err| {
+            for fallback in ["Ctrl+Alt+O", "Ctrl+Shift+F11", "Alt+Shift+F10"] {
+                if let Ok(manager) = oxpin_system::HotkeyManager::new(fallback) {
+                    config.hotkey_capture = fallback.into();
+                    warning = Some(format!(
+                        "{requested} 无法注册，当前使用 {fallback}。可在「截图」中更换。"
+                    ));
+                    return Ok(manager);
+                }
             }
-        }
-        Err(err)
-    })?;
-    if let Some(key) = hotkey.capture() {
+            Err(err)
+        })?)
+    } else {
+        None
+    };
+    if let Some(key) = hotkey.as_ref().and_then(|h| h.capture()) {
         HOTKEY_ID.store(key.id(), Ordering::Release);
     }
     // 仅在可用时注册识字热键。注册失败不影响常规截图，设置页仍保留按钮。
@@ -75,13 +89,18 @@ fn main() -> anyhow::Result<()> {
     const OCR_KEY: &str = "Ctrl+Alt+R";
     #[cfg(not(target_os = "linux"))]
     const OCR_KEY: &str = "Ctrl+Alt+T";
-    let text_hotkey = oxpin_system::HotkeyManager::new(OCR_KEY).ok();
+    let optional_key = |key: &str| {
+        native_keys
+            .then(|| oxpin_system::HotkeyManager::new(key).ok())
+            .flatten()
+    };
+    let text_hotkey = optional_key(OCR_KEY);
     let text_id = text_hotkey
         .as_ref()
         .and_then(|manager| manager.capture())
         .map(|key| key.id());
-    let pin_key = oxpin_system::HotkeyManager::new("F3").ok();
-    let hide_key = oxpin_system::HotkeyManager::new("Ctrl+Shift+F3").ok();
+    let pin_key = optional_key("F3");
+    let hide_key = optional_key("Ctrl+Shift+F3");
     let pin_id = pin_key.as_ref().and_then(|m| m.capture()).map(|k| k.id());
     let toggle_id = hide_key.as_ref().and_then(|m| m.capture()).map(|k| k.id());
     let hotkey = std::rc::Rc::new(RefCell::new(hotkey));
@@ -126,7 +145,10 @@ fn main() -> anyhow::Result<()> {
         hide_hotkey: toggle_id.is_some(),
         text_hotkey: text_id.map(|_| OCR_KEY),
         apply_rules: Box::new(move |rules, exe| {
-            let mut result = primary.borrow_mut().apply_exceptions(rules, exe);
+            let mut result = primary
+                .borrow_mut()
+                .as_mut()
+                .map_or(Ok(()), |h| h.apply_exceptions(rules, exe));
             for key in optional.borrow_mut().iter_mut().flatten() {
                 result = result.and(key.apply_exceptions(rules, exe));
             }
@@ -135,6 +157,8 @@ fn main() -> anyhow::Result<()> {
         register: Box::new(move |spec| {
             let key = hotkey
                 .borrow_mut()
+                .as_mut()
+                .ok_or("请在 Wayland 桌面设置中绑定命令")?
                 .set_capture(spec)
                 .map_err(|err| err.to_string())?;
             HOTKEY_ID.store(key.id(), Ordering::Release);
@@ -145,8 +169,14 @@ fn main() -> anyhow::Result<()> {
     };
     if let Some(warning) = warning {
         let _ = events.try_send(UiEvent::Error(warning));
-    } else if std::env::args().any(|arg| arg == "--settings")
-        || cfg!(target_os = "linux")
+    } else if native_keys && std::env::args().any(|arg| arg == "--capture") {
+        let _ = events.try_send(UiEvent::Capture(Instant::now()));
+    } else if native_keys && std::env::args().any(|arg| arg == "--ocr") {
+        let _ = events.try_send(UiEvent::CaptureText(Instant::now()));
+    } else if native_keys && std::env::args().any(|arg| arg == "--pin") {
+        let _ = events.try_send(UiEvent::PinClipboard);
+    } else if native_keys && std::env::args().any(|arg| arg == "--settings")
+        || (cfg!(target_os = "linux") && native_keys)
         || (cfg!(target_os = "macos") && !std::env::args().any(|arg| arg == "--background"))
     {
         let _ = events.try_send(UiEvent::OpenSettings);

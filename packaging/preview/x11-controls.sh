@@ -32,4 +32,5 @@ xdotool key ctrl+c
 sleep 1
 timeout 5s xclip -selection clipboard -target image/png -out >"$RUNNER_TEMP/span.png"
 test "$(identify -format '%wx%h' "$RUNNER_TEMP/span.png")" = '421x241'
+grep -q 'monitors=2 ' "$RUNNER_TEMP/oxpin.log"
 echo "Cross-display selection passed"

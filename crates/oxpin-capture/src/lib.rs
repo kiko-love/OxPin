@@ -278,3 +278,18 @@ fn synthetic_crop_timings() {
         );
     }
 }
+#[cfg(target_os = "linux")]
+pub mod wayland;
+
+pub fn is_wayland() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        static WAYLAND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *WAYLAND.get_or_init(|| {
+            std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+                || std::env::var_os("XDG_SESSION_TYPE").is_some_and(|v| v == "wayland")
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    false
+}

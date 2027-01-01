@@ -56,7 +56,9 @@ impl SettingsWindow {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(Kbd::label(this.cfg().hotkey_capture))
+                            .when(!oxpin_capture::is_wayland(), |el| {
+                                el.child(Kbd::label(this.cfg().hotkey_capture))
+                            })
                             .child(
                                 div()
                                     .text_sm()
@@ -154,6 +156,12 @@ impl SettingsWindow {
                         cx,
                         &["截图快捷键", "热键", "录制"],
                         |this, cx| {
+                            if oxpin_capture::is_wayland() {
+                                return row("Wayland 快捷键","在系统键盘设置中添加自定义命令",v_flex().gap_1()
+                                    .child("截图    oxpin --capture")
+                                    .child("识字    oxpin --ocr")
+                                    .child("贴图    oxpin --pin"),cx);
+                            }
                             let label = if this.recording {
                                 "按下组合键…".to_owned()
                             } else {
@@ -186,7 +194,7 @@ impl SettingsWindow {
                                 .on_click(move |_, _, _| {
                                     let _ = events.try_send(UiEvent::CaptureText(Instant::now()));
                                 });
-                            let hint = if this.deps.text_hotkey.is_some() {
+                            let hint = if oxpin_capture::is_wayland() {"通过桌面快捷键或右侧按钮直接框选识字"}else if this.deps.text_hotkey.is_some() {
                                 "框选后在本机识别，自动复制文字"
                             } else {
                                 "热键已占用，点击按钮或在截图时按 E"

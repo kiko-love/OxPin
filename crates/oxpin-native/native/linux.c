@@ -7,6 +7,7 @@
 #include <X11/extensions/shape.h>
 #include <X11/extensions/Xrandr.h>
 #include <atspi/atspi.h>
+#include <libportal/portal.h>
 #include <X11/extensions/XTest.h>
 #include <pango/pangocairo.h>
 #include <libsecret/secret.h>
@@ -14,6 +15,53 @@
 #include <unistd.h>
 #include <stdio.h>
 
+static bool wayland(void){
+    const char *session=getenv("XDG_SESSION_TYPE");
+    const char *name=getenv("WAYLAND_DISPLAY");
+    return (session && !strcmp(session,"wayland")) || (name && *name);
+}
+
+// The portal owns this file. Never remove, rename or log its path. Request a
+// screenshot only when the user triggers capture, not at application startup.
+typedef struct { GMainLoop *loop; char *path; } PortalReply;
+static void received(GObject *source,GAsyncResult *result,gpointer data) {
+    PortalReply *reply=data;
+    gchar *uri=xdp_portal_take_screenshot_finish(XDP_PORTAL(source),result,NULL);
+    if(uri) {
+        reply->path=g_filename_from_uri(uri,NULL,NULL);
+        g_free(uri);
+    }
+    g_main_loop_quit(reply->loop);
+}
+static gboolean expire_request(gpointer request) {
+    g_cancellable_cancel(request);
+    return G_SOURCE_REMOVE;
+}
+bool ox_portal_path(char *path,int capacity) {
+    GMainContext *context=g_main_context_new();
+    g_main_context_push_thread_default(context);
+    PortalReply reply={g_main_loop_new(context,FALSE),NULL};
+    XdpPortal *portal=xdp_portal_new();
+    GCancellable *cancel=g_cancellable_new();
+    GSource *timeout=g_timeout_source_new_seconds(90);
+    g_source_set_callback(timeout,expire_request,cancel,NULL);
+    g_source_attach(timeout,context);
+    if(portal){
+        xdp_portal_take_screenshot(portal,NULL,XDP_SCREENSHOT_FLAG_NONE,cancel,received,&reply);
+        g_main_loop_run(reply.loop);
+        g_object_unref(portal);
+    }
+    g_source_destroy(timeout);
+    g_source_unref(timeout);
+    g_object_unref(cancel);
+    g_main_loop_unref(reply.loop);
+    g_main_context_pop_thread_default(context);
+    g_main_context_unref(context);
+    bool ok=reply.path && strlen(reply.path)<(size_t)capacity;
+    if(ok)strcpy(path,reply.path);
+    g_free(reply.path);
+    return ok;
+}
 static _Thread_local Display *connection;
 static _Thread_local bool failed;
 static int handle_error(Display *d,XErrorEvent *event) {
@@ -22,6 +70,7 @@ static int handle_error(Display *d,XErrorEvent *event) {
     failed=true;return 0;
 }
 static Display *display(void) {
+    if(wayland())return NULL;
     if(!connection) connection=XOpenDisplay(NULL);
     failed=false;return connection;
 }
@@ -35,6 +84,18 @@ int ox_monitors(int *rects,int capacity) {
     for (int i=0;i<n && count<capacity;++i) {
         XRRMonitorInfo m=monitors[i];
         if (m.width<=0 || m.height<=0) continue;
+        // RandR can retain the automatic root after a display is partitioned.
+        // Drop only a fully tiled parent; keep other automatic outputs.
+        if(m.automatic && n>1){
+            int64_t covered=0;
+            for(int j=0;j<n;j++){
+                XRRMonitorInfo part=monitors[j];
+                if(!part.automatic && part.x>=m.x && part.y>=m.y &&
+                    part.x+part.width<=m.x+m.width && part.y+part.height<=m.y+m.height)
+                    covered+=(int64_t)part.width*part.height;
+            }
+            if(covered==(int64_t)m.width*m.height)continue;
+        }
         int *r=rects+4*count++;
         r[0]=m.x; r[1]=m.y; r[2]=m.width; r[3]=m.height;
     }
@@ -49,8 +110,7 @@ bool ox_display(int *r){
     return r[2]>0 && r[3]>0;
 }
 bool ox_capture(int x,int y,int w,int h,uint8_t *out){
-    int r[4];const char *session=getenv("XDG_SESSION_TYPE");
-    if((session && !strcmp(session,"wayland"))||getenv("WAYLAND_DISPLAY"))return false;
+    int r[4];if(wayland())return false;
     if(!ox_display(r)||x<0||y<0||w>r[2]-x||h>r[3]-y)return false;
     Display *d=display(); XImage *im=XGetImage(d,DefaultRootWindow(d),x,y,w,h,AllPlanes,ZPixmap);
     if(!im)return false;

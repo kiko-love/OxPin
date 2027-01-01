@@ -131,6 +131,10 @@ impl Render for Surface {
 }
 
 fn place_window(window: &Window, place: PlaceOverlay, frame: Option<(u32, u32)>) -> bool {
+    if oxpin_capture::is_wayland() {
+        // xdg-shell owns placement. The fullscreen request is issued at creation.
+        return true;
+    }
     native_id(window).is_some_and(|id| place(id, frame))
 }
 
@@ -141,7 +145,13 @@ async fn prepare(
     let request = cx.update(|cx| {
         let display = cx.primary_display()?;
         let mut options = overlay::overlay_window_options(display.bounds());
-        options.display_id = Some(display.id());
+        if oxpin_capture::is_wayland() {
+            options.show = true;
+            options.focus = true;
+            options.window_bounds = Some(gpui_kit::WindowBounds::Fullscreen(display.bounds()));
+        } else {
+            options.display_id = Some(display.id());
+        }
         Some(gpui_kit::open_window(options, cx, move |w, cx| {
             place_window(w, place, None);
             cx.new(|_| Surface(None))

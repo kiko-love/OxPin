@@ -116,6 +116,11 @@ impl Manager {
                 title.title = Some("OxPin · 贴图".into());
             }
             opt.is_movable = true;
+            if oxpin_capture::is_wayland() {
+                opt.show = true;
+                opt.focus = true;
+                opt.kind = gpui_kit::WindowKind::Floating;
+            }
             let tx = tx.clone();
             gpui_kit::open_window(opt, cx, move |w, cx| {
                 cx.new(|cx| {
