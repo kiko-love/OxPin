@@ -66,6 +66,7 @@ fn forms() {
         assert!(found[4] >= 38, "mixed table geometry");
         return;
     }
+    assert!(complete[4] >= 38, "mixed table including all nine cells");
     assert!(found[0] >= 38, "grid geometry");
     assert!(complete[0] >= 36, "exact grid including numbers");
 }
