@@ -1,8 +1,14 @@
 # OxPin 架构
 
-OxPin 是 Windows 桌面应用。入口在 [main.rs](../crates/oxpin/src/main.rs)，由同一个主线程处理原生托盘、全局热键和 GPUI Kit 窗口。截图、控件探测、文字识别和文件写入在后台执行。
+OxPin 使用共享的 Rust 工作区和 GPUI Kit 界面，在 Windows、macOS 和 Linux 上运行。入口在 [main.rs](../crates/oxpin/src/main.rs)，由同一个主线程处理窗口与当前平台支持的托盘和热键事件。截图、控件探测、文字识别和文件写入在后台执行。
 
-## 一次截图如何完成
+## 平台差异
+
+- macOS 使用 ScreenCaptureKit 获取屏幕内容，按触发屏幕倍率合成扩展桌面。每个屏幕的窗口显示同一个编辑器的不同部分，快捷识字结果回到创建编辑器的窗口，退出时一起关闭。吸附读取辅助功能几何，识字调用 Vision。
+- Linux X11 通过 RandR 枚举输出。Wayland 通过桌面门户获取授权图像，或在 Sway 读取焦点输出。系统快捷键执行 [Linux 命令入口](../crates/oxpin/src/linux_actions.rs)，由用户会话中的实例接收操作码。GNOME 和 KDE 将 AT-SPI 窗口坐标与图像边缘对齐，结果不唯一时允许手动框选。
+- Linux 预览安装包按需加载 ONNX Runtime，在带网格线的小表格中使用 PP-OCRv5。普通文本、缺少模型或复杂版面走 Tesseract。
+
+## Windows 上的一次截图
 
 1. 启动时预建隐藏的渲染窗口，等待热键或托盘事件。收到请求后按设置延迟，采样光标位置，启动虚拟桌面捕获和控件探测。
 2. [捕获后端](../crates/oxpin-capture/src/gdi.rs) 用 GDI 从虚拟桌面左上角读取所有屏幕，生成自上而下的 BGRA 缓冲。覆盖层使用这份冻结帧，绘制选框、控件和标注，无全屏暗色蒙层。
@@ -36,7 +42,8 @@ OxPin 是 Windows 桌面应用。入口在 [main.rs](../crates/oxpin/src/main.rs
 | --- | --- |
 | `oxpin` | 启动、消息路由、捕获调度、剪贴板和 PNG 导出 |
 | `oxpin-ui` | GPUI Kit 1.2.0 设置页、主题、冻结层、贴图、工具栏、识字面板、选区助手与导出预览 |
-| `oxpin-system` | Win32 窗口定位、热键、托盘、控件探测和开机自启 |
+| `oxpin-system` | 窗口定位、热键、托盘、控件探测和开机自启 |
+| `oxpin-native` | macOS 和 Linux 的原生捕获、辅助功能、凭据与识字接口 |
 | `oxpin-capture` | 虚拟桌面布局、取图、像素格式和裁剪 |
 | `oxpin-annotate` | 标注模型、几何和栅格合成 |
 | `oxpin-ocr` | 本机模型、系统识别引擎、图像预处理和文字定位 |

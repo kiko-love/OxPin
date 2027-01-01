@@ -13,8 +13,8 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Windows 版本、主屏分辨率和缩放比例
-      placeholder: Windows 11，2560 × 1440，125%
+      label: 系统版本、桌面环境、主屏分辨率和缩放比例
+      placeholder: Ubuntu 24.04，GNOME Wayland，2560 × 1440，125%
     validations:
       required: true
   - type: textarea
