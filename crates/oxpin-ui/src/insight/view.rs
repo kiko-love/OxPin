@@ -623,7 +623,10 @@ impl Render for Desk {
                 if s.ai.pending.is_some() {
                     if key == "escape" {
                         s.action("cancel", w, cx);
-                    } else if key == "enter" && e.keystroke.modifiers.control && !e.is_held {
+                    } else if key == "enter"
+                        && crate::shortcut(&e.keystroke.modifiers)
+                        && !e.is_held
+                    {
                         s.action("approve", w, cx);
                     }
                     return;
@@ -645,7 +648,7 @@ impl Render for Desk {
                     return;
                 }
                 if !s.ai.only_settings
-                    && e.keystroke.modifiers.control
+                    && crate::shortcut(&e.keystroke.modifiers)
                     && let Ok(n) = key.parse::<u8>()
                     && n > 0
                     && let Some(action) =
@@ -654,7 +657,9 @@ impl Render for Desk {
                     s.choose_action(action, w, cx);
                     return;
                 }
-                if s.ai.only_settings && !(key == "enter" && e.keystroke.modifiers.control) {
+                if s.ai.only_settings
+                    && !(key == "enter" && crate::shortcut(&e.keystroke.modifiers))
+                {
                     return;
                 }
                 let id = match key {
@@ -668,16 +673,18 @@ impl Render for Desk {
                     "5" => "chat",
                     "6" => "models",
                     "7" => "actions",
-                    "c" if s.page == Page::Chat && e.keystroke.modifiers.control => "answer-copy",
+                    "c" if s.page == Page::Chat && crate::shortcut(&e.keystroke.modifiers) => {
+                        "answer-copy"
+                    }
                     "p" if s.page == Page::Translate => "copy-picture",
                     "c" if s.page == Page::Translate
-                        && e.keystroke.modifiers.control
+                        && crate::shortcut(&e.keystroke.modifiers)
                         && s.ai.rendered.is_some() =>
                     {
                         "copy-picture"
                     }
                     "s" if s.page == Page::Chat && s.ai.job.is_some() => "cancel",
-                    "enter" if e.keystroke.modifiers.control => match s.page {
+                    "enter" if crate::shortcut(&e.keystroke.modifiers) => match s.page {
                         Page::Table => "xlsx",
                         Page::Privacy => "mask-copy",
                         Page::Translate | Page::Chat => "send",

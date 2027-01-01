@@ -22,7 +22,7 @@ pub fn parse_hotkey(spec: &str) -> Result<HotKey, HotkeyError> {
             "CTRL" | "CONTROL" => modifiers |= Modifiers::CONTROL,
             "SHIFT" => modifiers |= Modifiers::SHIFT,
             "ALT" => modifiers |= Modifiers::ALT,
-            "WIN" | "SUPER" | "META" => modifiers |= Modifiers::META,
+            "WIN" | "SUPER" | "META" | "CMD" | "COMMAND" => modifiers |= Modifiers::META,
             _ => {
                 let code = parse_key(p).ok_or_else(|| HotkeyError::Parse(spec.into()))?;
                 if key.is_some() {
@@ -131,7 +131,10 @@ const DIGIT_CODES: [Code; 10] = [
 /// 全局热键管理器。必须在主线程创建（其内部窗口依赖该线程的消息泵）；
 /// 设置页可通过 [`HotkeyManager::set_capture`] 动态更换热键。
 pub struct HotkeyManager {
+    #[cfg(not(target_os = "macos"))]
     manager: GlobalHotKeyManager,
+    #[cfg(target_os = "macos")]
+    manager: std::rc::Rc<GlobalHotKeyManager>,
     current: Option<HotKey>,
     paused: bool,
 }
@@ -141,6 +144,8 @@ impl HotkeyManager {
     pub fn new(capture_spec: &str) -> Result<Self, HotkeyError> {
         let manager =
             GlobalHotKeyManager::new().map_err(|e| HotkeyError::Register(e.to_string()))?;
+        #[cfg(target_os = "macos")]
+        let manager = std::rc::Rc::new(manager);
         let mut this = Self {
             manager,
             current: None,
@@ -148,6 +153,19 @@ impl HotkeyManager {
         };
         this.set_capture(capture_spec)?;
         Ok(this)
+    }
+
+    /// Carbon permits only one installation of the same event handler on
+    /// the application target. Share its registration across all shortcuts.
+    #[cfg(target_os = "macos")]
+    pub fn additional(&self, spec: &str) -> Result<Self, HotkeyError> {
+        let mut binding = Self {
+            manager: self.manager.clone(),
+            current: None,
+            paused: false,
+        };
+        binding.set_capture(spec)?;
+        Ok(binding)
     }
 
     /// 更换截图热键：先注册新键，再释放旧键。新旧相同时为无操作。
@@ -211,6 +229,17 @@ impl HotkeyManager {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl Drop for HotkeyManager {
+    fn drop(&mut self) {
+        if !self.paused
+            && let Some(key) = self.current.take()
+        {
+            let _ = self.manager.unregister(key);
+        }
+    }
+}
+
 fn excluded(rules: &str, exe: &str, key: HotKey) -> bool {
     !exe.is_empty()
         && rules.split([';', '；']).any(|rule| {
@@ -230,12 +259,16 @@ pub fn validate_rules(rules: &str) -> bool {
         .filter(|s| !s.is_empty())
         .all(|rule| {
             let (name, keys) = rule.split_once('=').unwrap_or((rule, "*"));
-            name.trim().to_ascii_lowercase().ends_with(".exe")
+            !name.trim().is_empty()
+                && (!cfg!(windows) || name.trim().to_ascii_lowercase().ends_with(".exe"))
                 && !name.contains(['/', '\\'])
                 && (keys.trim() == "*" || keys.split([',', '，']).all(|s| parse_hotkey(s).is_ok()))
         })
 }
 
+#[cfg(unix)]
+pub use oxpin_native::{epoch as clipboard_epoch, foreground as foreground_exe};
+#[cfg(windows)]
 pub fn foreground_exe() -> Option<String> {
     use windows::{
         Win32::{Foundation::CloseHandle, System::Threading::*, UI::WindowsAndMessaging::*},
@@ -265,6 +298,7 @@ pub fn foreground_exe() -> Option<String> {
     )
 }
 
+#[cfg(windows)]
 pub fn clipboard_epoch() -> u32 {
     // SAFETY: no clipboard access or ownership transfer.
     unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() }
@@ -299,6 +333,14 @@ mod tests {
         assert_eq!(
             hk,
             HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyA)
+        );
+    }
+
+    #[test]
+    fn command_is_the_platform_modifier() {
+        assert_eq!(
+            parse_hotkey("Cmd+K").unwrap(),
+            parse_hotkey("Super+K").unwrap()
         );
     }
 

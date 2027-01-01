@@ -1,7 +1,11 @@
 //! 离线文字识别。只接受用户选区，不读取桌面，不上传图片。
 pub mod layout;
+#[cfg(any(windows, target_os = "linux"))]
 mod mobile;
+mod spacing;
+#[cfg(any(test, windows, target_os = "linux"))]
 use image::{GrayImage, imageops};
+#[cfg(windows)]
 use windows::{
     Globalization::Language,
     Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap},
@@ -11,7 +15,9 @@ use windows::{
     core::HSTRING,
 };
 
+#[cfg(windows)]
 struct Apartment;
+#[cfg(windows)]
 impl Drop for Apartment {
     fn drop(&mut self) {
         // SAFETY: 仅在当前线程成功初始化 WinRT 后创建，最后一个 WinRT 对象已释放。
@@ -19,6 +25,7 @@ impl Drop for Apartment {
     }
 }
 
+#[cfg(windows)]
 fn engine() -> windows::core::Result<OcrEngine> {
     // 优先使用支持中英混排的中文引擎，再尝试用户已安装的识别语言。
     for tag in ["zh-Hans-CN", "zh-Hant-TW"] {
@@ -86,6 +93,7 @@ fn normalize_shortcuts(text: String) -> String {
     out
 }
 
+#[cfg(any(test, windows, target_os = "linux"))]
 fn grayscale(rgba: &[u8], width: u32, height: u32) -> Result<GrayImage, String> {
     if width == 0
         || height == 0
@@ -113,6 +121,7 @@ fn grayscale(rgba: &[u8], width: u32, height: u32) -> Result<GrayImage, String> 
     GrayImage::from_raw(width, height, bytes).ok_or_else(|| "选区尺寸无效".into())
 }
 
+#[cfg(any(test, windows))]
 fn prepare(src: GrayImage, max: u32) -> GrayImage {
     let (width, height) = src.dimensions();
     // Crops of a small label often have glyphs below the engine's reliable
@@ -142,6 +151,7 @@ fn prepare(src: GrayImage, max: u32) -> GrayImage {
     )
 }
 
+#[cfg(windows)]
 fn read_lines(engine: &OcrEngine, image: &GrayImage) -> windows::core::Result<String> {
     let writer = DataWriter::new()?;
     writer.WriteBytes(image.as_raw())?;
@@ -164,15 +174,18 @@ fn read_lines(engine: &OcrEngine, image: &GrayImage) -> windows::core::Result<St
 }
 
 /// 后台用空白样本初始化 Windows ML，不读取桌面或联网。
+#[cfg(windows)]
 pub fn prime(resident: bool) {
     mobile::prime(resident)
 }
 /// 快捷识字开始时与框选并行。
+#[cfg(windows)]
 pub fn preload() {
     mobile::preload();
 }
 
 /// 在后台工作线程同步调用。任何失败都保留原选区和剪贴板。
+#[cfg(windows)]
 pub fn recognize(rgba: &[u8], width: u32, height: u32) -> Result<String, String> {
     // SAFETY: WinRT 初始化与清理都在本工作线程完成。
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
@@ -185,14 +198,50 @@ pub fn recognize(rgba: &[u8], width: u32, height: u32) -> Result<String, String>
     windows_text(gray)
 }
 
+#[cfg(windows)]
 fn windows_text(gray: GrayImage) -> Result<String, String> {
     let engine =
         engine().map_err(|_| "未找到 OCR 语言包，请在 Windows 语言设置中安装文字识别。")?;
+    // The bundled line reader handles small crops before this point. For a
+    // taller, multi-column UI on an English-only machine, avoid feeding all
+    // Chinese labels to the Latin recognizer. Keep the OS path for photographs.
+    if gray.height() > 420
+        && gray.width() <= 2048
+        && gray.height() <= 2048
+        && !engine
+            .RecognizerLanguage()
+            .and_then(|l| l.LanguageTag())
+            .is_ok_and(|tag| tag.to_string_lossy().starts_with("zh"))
+        && let Some(blocks) = layout::projection(&gray)
+        && blocks
+            .iter()
+            .any(|b| b.text.chars().any(|c| matches!(c, '\u{3400}'..='\u{9fff}')))
+    {
+        return Ok(blocks
+            .into_iter()
+            .map(|b| normalize(&b.text))
+            .collect::<Vec<_>>()
+            .join("\n"));
+    }
     let max = OcrEngine::MaxImageDimension().map_err(|e| e.to_string())?;
     let image = prepare(gray, max);
     let text = read_lines(&engine, &image).map_err(|e| format!("识别失败 · {e}"))?;
     if text.is_empty() {
         return Err("没有识别到文字，请重新选择清晰的文字区域。".into());
+    }
+    Ok(text)
+}
+
+#[cfg(unix)]
+pub fn recognize(rgba: &[u8], width: u32, height: u32) -> Result<String, String> {
+    let lines = layout::locate(rgba, width, height)?;
+    let text = lines
+        .into_iter()
+        .map(|b| b.text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    if text.is_empty() {
+        return Err("未找到可识别文字".into());
     }
     Ok(text)
 }
@@ -240,6 +289,7 @@ mod tests {
 
     #[test]
     #[ignore = "需要 Windows 简体中文识别包和 OxPin 离屏设置页"]
+    #[cfg(windows)]
     fn windows_recognizes_kit_page() {
         let path = std::path::PathBuf::from(std::env::var_os("OXPIN_PREVIEW_DIR").unwrap());
         for name in ["settings.png", "settings-dark.png"] {
@@ -247,7 +297,7 @@ mod tests {
             let clock = std::time::Instant::now();
             let text = recognize(img.as_raw(), img.width(), img.height()).unwrap();
             let matches = [
-                "快速截图",
+                "截取屏幕",
                 "开机自启",
                 "保存后自动复制",
                 "恢复默认",
@@ -266,6 +316,7 @@ mod tests {
 
     #[test]
     #[ignore = "仅使用离屏设置页的小区域，需中文 OCR 语言包"]
+    #[cfg(windows)]
     fn synthetic_ocr_timings() {
         let path = std::path::PathBuf::from(std::env::var_os("OXPIN_PREVIEW_DIR").unwrap());
         let img = image::open(path.join("settings.png")).unwrap().to_rgba8();
@@ -304,4 +355,5 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg(windows)]
 mod quality;

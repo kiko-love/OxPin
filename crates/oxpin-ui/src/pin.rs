@@ -116,6 +116,11 @@ impl Manager {
                 title.title = Some("OxPin · 贴图".into());
             }
             opt.is_movable = true;
+            if oxpin_capture::is_wayland() {
+                opt.show = true;
+                opt.focus = true;
+                opt.kind = gpui_kit::WindowKind::Floating;
+            }
             let tx = tx.clone();
             gpui_kit::open_window(opt, cx, move |w, cx| {
                 cx.new(|cx| {
@@ -378,7 +383,7 @@ impl Pin {
             ScrollDelta::Lines(p) => p.y,
             ScrollDelta::Pixels(p) => f32::from(p.y) / 40.,
         };
-        if e.modifiers.control {
+        if crate::shortcut(&e.modifiers) {
             self.opacity = (self.opacity as f32 + delta * 14.).clamp(32., 255.) as u8;
             floating::appearance(self.id, self.opacity, self.pass)
         } else if !self.locked {
@@ -567,7 +572,7 @@ impl Render for Pin {
                 MouseButton::Left,
                 cx.listener(|p, e: &MouseDownEvent, w, cx| {
                     w.focus(&p.focus, cx);
-                    if e.modifiers.control {
+                    if crate::shortcut(&e.modifiers) {
                         p.selected = !p.selected;
                         cx.notify();
                         return;
@@ -644,7 +649,7 @@ impl Render for Pin {
             .on_scroll(cx.listener(Self::wheel))
             .on_key_down(cx.listener(|p, k: &KeyDownEvent, w, cx| {
                 let key = k.keystroke.key.as_str();
-                if !matches!(key, "c" | "s") || k.keystroke.modifiers.control {
+                if !matches!(key, "c" | "s") || crate::shortcut(&k.keystroke.modifiers) {
                     p.action(key, w, cx)
                 }
             }));

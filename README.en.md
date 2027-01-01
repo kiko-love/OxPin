@@ -2,37 +2,70 @@
 
 <div align="center">
 
-**Capture and pin anything on Windows. Copy text, extract a table, or put a translation back where you found it.**
+**Capture a region, pin a reference, or copy text and tables on Windows, macOS and Linux.**
 
 [![Windows CI](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kiko-love/OxPin/actions/workflows/ci.yml)
-[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#build-from-source)
+[![macOS and Linux CI](https://github.com/kiko-love/OxPin/actions/workflows/platforms.yml/badge.svg?branch=main)](https://github.com/kiko-love/OxPin/actions/workflows/platforms.yml)
 [![Rust](https://img.shields.io/badge/Rust-2024-B7410E?style=flat-square)](rust-toolchain.toml)
 [![GPUI Kit](https://img.shields.io/badge/GPUI_Kit-1.2.0-52525B?style=flat-square)](https://crates.io/crates/gpui-kit/1.2.0)
 [![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-A42E2B?style=flat-square)](LICENSE)
 
 [简体中文](README.md) · English
 
-**[Windows x64 installer ↓](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe)** · [Portable ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) · [Quick start](#quick-start) · [Selection assistant](#selection-assistant) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md)
+**[Download and install](#download-and-install)** · [Quick start](#quick-start) · [Selection assistant](#selection-assistant) · [Build from source](#build-from-source) · [Privacy](PRIVACY.md#english)
 
 </div>
 
-## Get OxPin
+## Download and install
 
-OxPin runs on Windows x64 with a Simplified Chinese interface. Capture, annotation, pins, OCR and table extraction work offline without an account. Translation and custom actions use a local or remote model of your choice.
+The interface is in Simplified Chinese. Capture, annotation, pinning, OCR and table extraction run locally without an account. Translation and smart actions can use a local or remote model of your choice.
 
-**[v0.5.0 release notes](https://github.com/kiko-love/OxPin/releases/tag/v0.5.0)** · [All releases](https://github.com/kiko-love/OxPin/releases)
+**[Stable v0.5.0](https://github.com/kiko-love/OxPin/releases/tag/v0.5.0) is available for Windows x64.** The [v0.6.0 development build](CHANGELOG.md) adds macOS and Linux. You can try all three platforms before the release.
 
-| Edition | Download | Verify |
+| System | Package | First launch |
 | --- | --- | --- |
-| **Installer** · Start menu entry and optional desktop shortcut | [Setup.exe (24.3 MiB)](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe) | [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe.sha256) |
-| **Portable** · No installation needed | [ZIP (27.6 MiB)](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) | [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip.sha256) |
+| Windows x64 | [Installer EXE](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64-setup.exe.sha256) | Install for your account. Open OxPin from Start and press `F1` |
+| Windows x64 | [Portable ZIP](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip) · [SHA-256](https://github.com/kiko-love/OxPin/releases/download/v0.5.0/OxPin-0.5.0-windows-x64.zip.sha256) | Extract the entire ZIP. Keep `models` beside `OxPin.exe` and run it |
+| macOS 15+ · Apple Silicon | [Preview DMG](https://github.com/kiko-love/OxPin/actions/workflows/platforms.yml?query=branch%3Apreview%2Fdesktop-platforms) | Drag OxPin to Applications and allow screen recording |
+| Ubuntu 24.04 · x86-64 | [Preview DEB](https://github.com/kiko-love/OxPin/actions/workflows/platforms.yml?query=branch%3Apreview%2Fdesktop-platforms) | Install with `apt` as shown below. Supports X11, GNOME, KDE and Sway |
 
-Run Setup to install for your account. For the portable edition, extract the full ZIP and keep `models` next to `OxPin.exe`. Launch OxPin and press `F1` to capture. Right-click the tray icon for settings or to quit.
+**To download a preview**, sign in to GitHub, open the latest successful run from a preview link above and find **Artifacts** at the bottom. Choose `preview-macOS` or `preview-Linux`. The [Windows preview installer](https://github.com/kiko-love/OxPin/actions/workflows/windows-setup.yml?query=branch%3Apreview%2Fdesktop-platforms) is called `Windows-setup`. Extract the outer ZIP before verifying the package. Build artifacts expire. See [Releases](https://github.com/kiko-love/OxPin/releases) for permanent downloads.
 
-Quit the running version before upgrading or switching editions. Both editions share your settings and history. Uninstalling keeps this data. See [Privacy](PRIVACY.md) for cleanup instructions.
+> [!NOTE]
+> Quit OxPin before switching builds. On Windows, right-click the tray icon to open settings or quit. Previews may share the installation directory, settings and history with an existing installation. Use a separate test account. The Windows installer and portable edition share data, which survives uninstall. See [Privacy](PRIVACY.md#english).
 
 <details>
-<summary>Verify the download and troubleshoot startup</summary>
+<summary><strong>macOS</strong> · Verify the DMG, grant access and capture across displays</summary>
+
+```sh
+shasum -a 256 -c OxPin-0.6.0-preview-macos-arm64.dmg.sha256
+```
+
+Once verified, open the DMG and drag OxPin into Applications. The preview has an ad hoc signature only. It lacks Developer ID signing and Apple notarization, so macOS may block it.
+
+In System Settings → Privacy & Security, allow screen recording and restart OxPin when prompted. Grant Accessibility access if you need native control snapping. On an extended desktop, the display under the pointer when you press `F1` determines the resolution of the entire capture. Start on the Retina display to keep its detail.
+
+</details>
+
+<details>
+<summary><strong>Linux</strong> · Install the DEB and set up Wayland shortcuts</summary>
+
+```sh
+sha256sum -c OxPin-0.6.0-preview-linux-amd64.deb.sha256 &&
+  sudo apt install ./OxPin-0.6.0-preview-linux-amd64.deb
+oxpin --settings
+```
+
+- **X11** supports global shortcuts and cross-display selections. Control snapping uses AT-SPI information exposed by the target application.
+- **GNOME / KDE Wayland** — Bind the commands in the table below in your desktop keyboard settings. Grant access through the screenshot portal and select the screen before cropping. Use `xdg-desktop-portal-gnome` with animations enabled on GNOME 46. On Plasma 5.27 with `xdg-desktop-portal-kde`, move the permission dialog clear of the selection before clicking Take and Save.
+- **Sway** — Install `grim` to capture the focused output. Bind `F1` with `bindsym F1 exec oxpin --capture`. Other wlroots portal configurations may also require `slurp`.
+
+To uninstall, disable autostart in OxPin, quit the application and run `sudo apt remove oxpin`. See the [desktop notes](packaging/preview/README.md) for additional bindings.
+
+</details>
+
+<details>
+<summary><strong>Windows</strong> · Verify the download and troubleshoot startup</summary>
 
 Both downloads are unsigned. Save your download and the `.sha256` file from the same row in one folder. Open PowerShell there. For the portable edition, replace the filename on the first line with `OxPin-0.5.0-windows-x64.zip`. A result of `True` means the checksum matches.
 
@@ -48,18 +81,30 @@ If Windows reports a missing `VCRUNTIME140.dll`, install the [Microsoft Visual C
 
 ## Quick start
 
-| Task | Default shortcut |
-| --- | --- |
-| Copy a screenshot | Press `F1`, click a control or drag a rectangle, then double-click the selection or press `Ctrl+C` |
-| Save an image | Press `Enter` to save a PNG. OxPin also copies it by default |
-| Copy text in one step | Press `Ctrl+Alt+T` and drag over text. Release to recognize and copy |
-| Pin a reference | Press `P` or `F3` on a selection. Outside capture, `F3` pins a clipboard image, text or color value |
-| Hide or show all pins | `Ctrl+Shift+F3` |
-| Go back or exit | `Esc` |
+| Task | Windows | macOS | Linux X11 | Linux Wayland |
+| --- | --- | --- | --- | --- |
+| Capture | `F1` | `F1` or `fn+F1` | `F1` | `oxpin --capture` |
+| Extract text | `Ctrl+Alt+T` | `Control+Option+T` | `Ctrl+Alt+R` | `oxpin --ocr` |
+| Copy selection | `Ctrl+C` | `⌘C` | `Ctrl+C` | `Ctrl+C` |
+| Pin clipboard | `F3` | `F3` or `fn+F3` | `F3` | `oxpin --pin` |
 
-### Select a button, card or window
+**After capture**, hover to preview the blue outline. Scroll through controls and their parent windows, then click to select. You can also drag freely. The image stays at its original brightness. Double-click to copy, press `Enter` to save a PNG, `P` to pin or `Esc` to go back. The OCR shortcut copies text as soon as you finish dragging.
 
-The blue outline follows the control under the pointer without dimming the screen. Scroll up to expand the selection to a parent and down to narrow it. Drag freely across monitors when a custom control is unavailable. Use `Tab` to switch snapping modes, `R` to restore the last region and `F5` to refresh.
+### Snap to a button or heading
+
+| macOS · Accessibility | Linux · GNOME Wayland |
+| :---: | :---: |
+| ![OxPin snapping to the export button in a macOS report window](docs/images/macos-control.png) | ![A GTK export button selected after granting screen access on GNOME](docs/images/gnome-control.png) |
+
+OxPin uses UI Automation and native windows on Windows, Accessibility on macOS and AT-SPI on Linux. On GNOME and KDE, it maps window-relative controls to the screenshot returned by the portal. Drag manually if the layout repeats, the view is obscured or a custom canvas exposes no controls.
+
+### Capture across two displays
+
+Drag across displays on Windows, macOS and Linux X11. This clipboard image spans a Retina display on the left and the main display on the right. Each color comes from a different screen. On Wayland, the desktop determines which outputs are available.
+
+![One capture shows dispatch details on the left display and arrival details on the right](docs/images/macos-cross-display.png)
+
+On Windows, `Ctrl+Shift+F3` toggles all pins. Use `Tab` to switch snapping modes, `R` to restore the last region and `F5` to refresh. The advanced shortcuts below use Windows key names.
 
 <details>
 <summary>Precise selection, annotation and pin shortcuts</summary>
@@ -76,6 +121,8 @@ The blue outline follows the control under the pointer without dimming the scree
 
 Set per-app shortcut exclusions such as `Code.exe=F1,F3; game.exe` in 设置 → 截图. Choose light, dark or system colors under 外观. Snapping depends on app accessibility support. The combined desktop must fit within 16,384 pixels on each axis and 100 million pixels in total.
 
+![Number, arrow and text annotations in the Windows editor](docs/images/windows-markup.png)
+
 </details>
 
 ### Copy details from a ticket
@@ -84,9 +131,11 @@ Select the ticket and click 识字 or press `E`. Edit the text on the right, the
 
 ![Boarding pass and editable text recognized locally by OxPin](docs/images/ocr.png)
 
-The portable ZIP includes [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) for Chinese and English. Complex layouts may fall back to Windows OCR with the relevant language pack. Verify column order, amounts and IDs. Choose on-demand, balanced (default) or resident model loading in 设置 → 截图 → 识字加速.
+The Windows installer and portable ZIP include [PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) for Chinese and English. Complex layouts may fall back to Windows OCR with the relevant language pack. Verify column order, amounts and IDs. Choose on-demand, balanced (default) or resident model loading in 设置 → 截图 → 识字加速. macOS uses Vision. Linux uses Tesseract, and the preview DEB loads PP-OCRv5 on demand for small ruled tables.
 
 ### Save a long page as a multipage PDF
+
+These steps were tested on Windows. A single Wayland screenshot grant does not support continuous scrolling capture.
 
 Before annotating, select the content without floating controls or scrollbars. Press `J` for vertical capture or `Shift+J` for horizontal capture. Scroll manually or use automatic scrolling. Scroll back or adjust the seam if animation or repeated content interrupts stitching.
 
@@ -103,6 +152,17 @@ Choose 完成并导出 or press `O` on a regular selection. Press `1`, `2` or `3
 Press `G` or choose 工具 → 识别表格. Hover over a cell to locate its source. Adjust column guides before editing individual cells. Merge or split cells, copy a table or Markdown, or export to Excel. For just a few phrases, press `L` to select text directly on the image.
 
 ![The Desktop, Mobile and Web rows of a chart converted to an editable two-column table](docs/images/table.png)
+
+**Linux shortcut OCR** can copy a small ruled table as rows and tab-separated columns. On X11, press `Ctrl+Alt+R`. On Wayland, run `oxpin --ocr`. Drag around the entire grid and paste into a spreadsheet.
+
+![A bilingual table with shipment IDs, destinations and unit prices](docs/images/linux-table.png)
+
+| 项目 Code | 收件地 | 单价 RMB |
+| --- | --- | ---: |
+| A-00365 | 苏州 K6 | 175.25 |
+| B-00443 | 南京 F7 | 285.80 |
+
+<sub>Clipboard output from the installed Ubuntu build, shown as a table. Check IDs and decimal places against the source before using the data.</sub>
 
 > [!IMPORTANT]
 > Press `D` to review suggested redactions, add missing regions and verify the redacted copy. Capture OCR respects solid redaction. Blur and mosaic can leave text readable. See [Privacy](PRIVACY.md).
@@ -123,16 +183,28 @@ Press `Y` to ask a question, extract code, explain an error or organize tasks. B
 <summary>Connect a local model or your preferred service</summary>
 
 1. Open 设置 → 截图 → AI 模型与动作 → 配置模型. Choose a preset or enter an OpenAI-compatible base URL (often ending in `/v1`) and model ID. Claude also supports the native Messages API. Local-only mode restricts addresses to loopback.
-2. Use the dedicated key field backed by Windows Credential Manager. Save and test the connection. Select models by task and turn off streaming if needed. Translation requires segment-level JSON. Enable vision to attach images.
+2. Use the dedicated key field backed by Windows Credential Manager, macOS Keychain or Linux Secret Service. Save and test the connection. Select models by task and turn off streaming if needed. Translation requires segment-level JSON. Enable vision to attach images.
 3. Check the destination, text, history and attachments before sending. Selecting words only limits the text input. An attached original image includes the whole selection. Local proxies can forward data and providers may charge for requests. Capture, OCR and table extraction work without AI.
 
 </details>
 
-<sub>Captured from OxPin on Windows virtual machines using a fictional poster, ticket and report. The translation example uses a locally running Qwen model.</sub>
+<sub>Screenshots from Windows, macOS and Linux virtual machines use fictional posters, tickets and reports. The translation example uses a locally running Qwen model.</sub>
 
 ## Build from source
 
-OxPin targets Windows x64. Install [Rustup](https://rustup.rs/) with the MSVC toolchain, [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with Desktop development with C++ and the Windows SDK, and [CMake](https://cmake.org/download/) on your PATH. Run this in PowerShell 7 at the repository root.
+### macOS and Linux
+
+Install [Rustup](https://rustup.rs/). On macOS, install the Xcode Command Line Tools and a macOS 15 or newer SDK. For Ubuntu 24.04, use the dependency list in the [Linux build steps](.github/workflows/platforms.yml). Only install the dependencies. The scripts that simulate desktop input belong on isolated runners.
+
+```sh
+cargo run --release --locked -p oxpin -- --settings
+```
+
+A standard Linux source build uses Tesseract. The preview DEB also includes the verified PP-OCRv5 table model and ONNX Runtime.
+
+### Windows
+
+Install [Rustup](https://rustup.rs/) with the MSVC toolchain, [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with Desktop development with C++ and the Windows SDK, and [CMake](https://cmake.org/download/) on your PATH. Run this in PowerShell 7 at the repository root.
 
 ```powershell
 # Optional. Skip this step to use Windows OCR alone.
@@ -150,4 +222,4 @@ Saved images go to the OxPin folder in Pictures by default. You can change the l
 
 [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Testing](docs/TESTING.md) · [Security](SECURITY.md)
 
-Copyright © 2026 OxPin contributors. Licensed under the [GNU Affero General Public License, version 3 or later](LICENSE). Keep applicable notices and provide corresponding source as required by the license. See [third-party notices](THIRD-PARTY-NOTICES.txt) for dependencies and icons.
+Copyright © 2026 OxPin contributors. Licensed under the [GNU Affero General Public License, version 3 or later](LICENSE). Keep applicable notices and provide corresponding source as required by the license. See third-party notices for [Windows](THIRD-PARTY-NOTICES.txt) and [macOS and Linux](packaging/preview/THIRD-PARTY-NOTICES.txt).

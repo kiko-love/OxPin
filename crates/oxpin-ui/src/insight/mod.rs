@@ -196,6 +196,10 @@ fn store_file(config: &Config, ext: &str, bytes: &[u8]) -> Result<String, String
     Err("文件名已占用".into())
 }
 fn copy_image(frame: CaptureFrame) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if oxpin_capture::is_wayland() {
+        return oxpin_capture::wayland::copy(&frame);
+    }
     let mut c = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     c.set_image(arboard::ImageData {
         width: frame.width as usize,

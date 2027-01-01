@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -55,7 +56,9 @@ jobs:
       - name: Audit dependencies
         run: cargo deny --locked check advisories licenses sources
       - name: Check distribution notices
-        run: ./scripts/Update-Notices.ps1 -Check
+        run: |
+          ./scripts/Update-Notices.ps1 -Check
+          ./scripts/Update-Notices.ps1 -DesktopPreview -Check
       - name: Lint
         run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
       - name: Test without desktop access
@@ -77,6 +80,17 @@ jobs:
           foreach ($path in 'OxPin.exe', 'models/ppocrv5/inference.onnx', 'models/ppocrv5/inference.yml') {
             if ((Get-FileHash "$root/$path").Hash -ne (Get-FileHash "target/release/$path").Hash) {
               throw "Unexpected payload in $path"
+            }
+          }
+          foreach ($doc in 'README.md','README.en.md') {
+            $body = Get-Content -Raw -LiteralPath "$root/$doc"
+            $images = [regex]::Matches($body, 'docs/images/[A-Za-z0-9_-]+\.png')
+            if (!$images.Count) { throw "No product images in $doc" }
+            foreach ($image in $images) {
+              $file = $image.Value
+              if ((Get-FileHash "$root/$file").Hash -ne (Get-FileHash $file).Hash) {
+                throw "Missing or stale screenshot in package: $file"
+              }
             }
           }
           $files = @(git ls-files 'crates/*.rs' 'crates/*.toml' 'Cargo.toml' 'Cargo.lock' 'scripts/*.ps1')

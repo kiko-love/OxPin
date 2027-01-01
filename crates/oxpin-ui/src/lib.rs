@@ -25,6 +25,11 @@ use overlay::OverlayWindow;
 pub use overlay::{FinishAction, FinishSelection, SnapRect};
 pub use pin::PinCommand;
 pub use settings::SettingsDeps;
+/// Keep the documented Ctrl bindings and accept Command on macOS.
+fn shortcut(modifiers: &gpui_kit::Modifiers) -> bool {
+    modifiers.control || (cfg!(target_os = "macos") && modifiers.platform)
+}
+
 pub(crate) fn image_from_rgba(
     mut frame: oxpin_capture::CaptureFrame,
 ) -> Arc<gpui_kit::RenderImage> {
@@ -38,10 +43,20 @@ pub(crate) fn image_from_rgba(
     })
 }
 fn native_id(window: &Window) -> Option<isize> {
-    let RawWindowHandle::Win32(w) = HasWindowHandle::window_handle(window).ok()?.as_raw() else {
-        return None;
-    };
-    Some(w.hwnd.get())
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        #[cfg(windows)]
+        RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+        #[cfg(target_os = "linux")]
+        RawWindowHandle::Xcb(w) => Some(w.window.get() as isize),
+        #[cfg(target_os = "linux")]
+        RawWindowHandle::Xlib(w) => Some(w.window as isize),
+        #[cfg(target_os = "macos")]
+        RawWindowHandle::AppKit(w) => {
+            // SAFETY: GPUI holds this borrowed NSView during the main-thread update.
+            Some(unsafe { oxpin_system::window_id(w.ns_view.as_ptr()) })
+        }
+        _ => None,
+    }
 }
 use settings::SettingsWindow;
 
@@ -86,6 +101,7 @@ pub enum UiEvent {
         at: [i32; 2],
         regions: Vec<SnapRect>,
     },
+    CaptureCancelled,
     CaptureFailed(String),
     Error(String),
     OpenSettings,
@@ -116,12 +132,11 @@ impl Render for Surface {
 }
 
 fn place_window(window: &Window, place: PlaceOverlay, frame: Option<(u32, u32)>) -> bool {
-    if let Ok(handle) = HasWindowHandle::window_handle(window)
-        && let RawWindowHandle::Win32(native) = handle.as_raw()
-    {
-        return place(native.hwnd.get(), frame);
+    if oxpin_capture::is_wayland() {
+        // xdg-shell owns placement. The fullscreen request is issued at creation.
+        return true;
     }
-    false
+    native_id(window).is_some_and(|id| place(id, frame))
 }
 
 async fn prepare(
@@ -129,9 +144,17 @@ async fn prepare(
     place: PlaceOverlay,
 ) -> Option<(AnyWindowHandle, Entity<Surface>)> {
     let request = cx.update(|cx| {
-        let display = cx.primary_display()?;
+        let display = cx
+            .primary_display()
+            .or_else(|| cx.displays().into_iter().next())?;
         let mut options = overlay::overlay_window_options(display.bounds());
-        options.display_id = Some(display.id());
+        if oxpin_capture::is_wayland() {
+            options.show = true;
+            options.focus = true;
+            options.window_bounds = Some(gpui_kit::WindowBounds::Fullscreen(display.bounds()));
+        } else {
+            options.display_id = Some(display.id());
+        }
         Some(gpui_kit::open_window(options, cx, move |w, cx| {
             place_window(w, place, None);
             cx.new(|_| Surface(None))
@@ -150,7 +173,9 @@ fn monitor_settings(
     events: async_channel::Sender<UiEvent>,
 ) {
     cx.spawn(async move |cx| {
+        #[cfg(windows)]
         let start = Instant::now();
+        #[cfg(windows)]
         let mut warmed = None;
         let mut active = false;
         let mut warned = false;
@@ -166,7 +191,11 @@ fn monitor_settings(
                 let cfg = config.read().unwrap_or_else(|p| p.into_inner());
                 (cfg.hotkey_exceptions.clone(), cfg.idle_ocr)
             };
+            #[cfg(not(windows))]
+            let _ = idle;
+            #[cfg(windows)]
             let resident = idle == Some(true);
+            #[cfg(windows)]
             if idle != Some(false)
                 && !warmed.is_some_and(|full| full || !resident)
                 && start.elapsed().as_millis() >= 1800
@@ -212,6 +241,13 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
+            // AppKit must have GPUI's application delegate before creating NSStatusItem.
+            #[cfg(target_os = "macos")]
+            let tray = oxpin_system::Tray::new("OxPin").map_err(|err| {
+                let _ = channels
+                    .events
+                    .try_send(UiEvent::Error(format!("创建菜单栏图标失败: {err}")));
+            });
             component::set_locale("zh-CN");
             theme::apply(
                 config.read().unwrap_or_else(|p| p.into_inner()).appearance,
@@ -219,6 +255,7 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
             );
             // Pay DirectWrite fallback initialization before the first live
             // overlay. No input, desktop pixels or screenshot cache involved.
+            #[cfg(windows)]
             cx.text_system().prewarm_fonts(&[
                 gpui_kit::font("Microsoft YaHei UI"),
                 gpui_kit::font("Segoe UI"),
@@ -237,6 +274,8 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
             let mut editing = None;
             let _ = channels.events.try_send(UiEvent::Prepare);
             cx.spawn(async move |cx| {
+                #[cfg(target_os = "macos")]
+                let _tray = tray;
                 while let Ok(event) = channels.inbox.recv().await {
                     match event {
                         UiEvent::Long(frame, area, horizontal) => {
@@ -386,7 +425,9 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 pins.suspend(false, cx);
                                 screen_handle = None;
                             }
-                            if surface.is_none() {
+                            // A hidden GPUI surface is safe on Win32, AppKit and X11.
+                            // Wayland fullscreen negotiation must follow an explicit action.
+                            if !oxpin_capture::is_wayland() && surface.is_none() {
                                 surface = prepare(cx, channels.place_overlay).await;
                             }
                         }
@@ -454,6 +495,14 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 .take()
                                 .filter(|(start, _, _)| *start == timing.start);
                             let displays = oxpin_capture::Screen::monitors();
+                            #[cfg(unix)]
+                            if std::env::var_os("OXPIN_METRICS").is_some() {
+                                eprintln!(
+                                    "[oxpin] monitors={} frame={:?}",
+                                    displays.len(),
+                                    timing.desktop
+                                );
+                            }
                             if std::mem::take(&mut refreshing)
                                 && let Some(handle) = screen_handle
                                 && let Some(view) = overlay.as_ref().and_then(WeakEntity::upgrade)
@@ -506,7 +555,7 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                     view.connect(channels.events.clone(), displays);
                                     if let Some((rect, items)) = pin_rect {
                                         view.start_pin_editor(rect, window, cx);
-                                        view.restore_items(items, window.scale_factor(), cx);
+                                        view.restore_items(items, view.frame_scale(window), cx);
                                     } else if let Some((_, at, regions)) = early {
                                         view.set_snap(at, regions, cx);
                                     }
@@ -540,8 +589,14 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                 }
                             }
                         }
-                        UiEvent::OpenSettings | UiEvent::Error(_) | UiEvent::CaptureFailed(_) => {
-                            if matches!(event, UiEvent::CaptureFailed(_)) {
+                        UiEvent::OpenSettings
+                        | UiEvent::Error(_)
+                        | UiEvent::CaptureFailed(_)
+                        | UiEvent::CaptureCancelled => {
+                            if matches!(
+                                event,
+                                UiEvent::CaptureFailed(_) | UiEvent::CaptureCancelled
+                            ) {
                                 pending = false;
                                 if refreshing && let Some(h) = screen_handle {
                                     let _ = h.update(cx, |_, w, _| {
@@ -553,6 +608,10 @@ pub fn run(config: Arc<RwLock<Config>>, deps: SettingsDeps, channels: UiChannels
                                     pins.suspend(false, cx)
                                 }
                                 refreshing = false;
+                                prefetched = None;
+                                if matches!(event, UiEvent::CaptureCancelled) {
+                                    continue;
+                                }
                             }
                             if !settings.is_some_and(|h| {
                                 h.update(cx, |_, w, _| w.activate_window()).is_ok()
