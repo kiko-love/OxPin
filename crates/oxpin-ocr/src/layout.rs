@@ -147,7 +147,7 @@ pub fn locate(rgba: &[u8], w: u32, h: u32) -> Result<Vec<Block>, String> {
     let words = native_words(rgba, w, h)?;
     #[cfg(not(target_os = "linux"))]
     let words = oxpin_native::recognize(rgba, w, h)?;
-    Ok(group(
+    let mut blocks = group(
         words
             .into_iter()
             .map(|item| {
@@ -158,7 +158,29 @@ pub fn locate(rgba: &[u8], w: u32, h: u32) -> Result<Vec<Block>, String> {
                 }
             })
             .collect(),
-    ))
+    );
+    // Some native recognizers return an entire cell as one token. Restore
+    // a missing script separator only when the corresponding pixels are blank.
+    for block in &mut blocks {
+        if !block
+            .text
+            .chars()
+            .any(|c| ('\u{3400}'..='\u{9fff}').contains(&c))
+            || !block.text.bytes().any(|c| c.is_ascii_alphanumeric())
+        {
+            continue;
+        }
+        let a = block.area.pad(3, w, h);
+        if !(8..=2048).contains(&a.w) || !(8..=150).contains(&a.h) {
+            continue;
+        }
+        let strip = image::GrayImage::from_fn(a.w, a.h, |x, y| {
+            let offset = (((a.y + y) * w + a.x + x) * 4) as usize;
+            image::Luma([rgba[offset + 1]])
+        });
+        block.text = spacing::restore_spacing(&strip, std::mem::take(&mut block.text));
+    }
+    Ok(blocks)
 }
 fn group(mut words: Vec<Block>) -> Vec<Block> {
     words.sort_by_key(|b| b.area.y + b.area.h / 2);

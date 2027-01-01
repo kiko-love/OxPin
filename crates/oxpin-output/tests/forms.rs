@@ -42,6 +42,12 @@ fn forms() {
         cells[k] += matched;
         found[k] += usize::from(shape);
         complete[k] += usize::from(shape && matched == 9);
+        if n == 4 && std::env::var_os("GITHUB_ACTIONS").is_some() {
+            eprintln!(
+                "FORM-PREVIEW {}",
+                sheet.text(true, None, None).replace('\n', " ")
+            );
+        }
         if (n < 10 || (k == 4 && n < 45)) && matched < 9 {
             eprintln!(
                 "FORM-EXAMPLE {n} {}",

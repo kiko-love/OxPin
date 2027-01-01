@@ -2,6 +2,7 @@
 pub mod layout;
 #[cfg(windows)]
 mod mobile;
+mod spacing;
 #[cfg(any(test, windows))]
 use image::{GrayImage, imageops};
 #[cfg(windows)]
