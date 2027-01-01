@@ -164,7 +164,7 @@ swaymsg output HEADLESS-2 disable
 swaymsg output HEADLESS-1 mode 1280x720 scale 1
 sleep .6
 mkdir -p "$RUNNER_TEMP/config/xdg-desktop-portal"
-printf '[preferred]\ndefault=wlr\norg.freedesktop.impl.portal.Screenshot=wlr\n' >"$RUNNER_TEMP/config/xdg-desktop-portal/portals.conf"
+printf '[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.Screenshot=wlr\n' >"$RUNNER_TEMP/config/xdg-desktop-portal/portals.conf"
 XDG_CONFIG_HOME="$RUNNER_TEMP/config" dbus-run-session -- bash -e -c '
     pipewire >"$RUNNER_TEMP/pipewire.log" 2>&1 &
     pw=$!
@@ -176,17 +176,37 @@ XDG_CONFIG_HOME="$RUNNER_TEMP/config" dbus-run-session -- bash -e -c '
     kill "$pw" "$backend" || true
 ' >"$RUNNER_TEMP/portal.log" 2>&1 &
 client=$!
+# Exercise the user-facing source chooser on the synthetic compositor. Do
+# not edit the permission database or grant blanket screenshot permissions.
+for _ in {1..55}; do
+    if pgrep -x slurp >/dev/null; then
+        sleep .3
+        seat set 0 0
+        sleep .1
+        seat press button1
+        sleep .1
+        seat set 1350 450
+        sleep .1
+        seat set 2719 899
+        sleep .1
+        seat release button1
+        break
+    fi
+    sleep .2
+done
 for _ in {1..100}; do
     if grep -q 'capture=' "$RUNNER_TEMP/portal.log"; then break; fi
     sleep .2
 done
 grep -Ei 'portal.*(fail|error)|\[oxpin\]|panic' "$RUNNER_TEMP/portal.log" |tail -15 || true
 if grep -q 'capture=' "$RUNNER_TEMP/portal.log"; then
+    grim -o HEADLESS-1 dist/wayland-portal.png
     wtype -k Escape
     echo "XDG screenshot portal returned a renderable frame"
 else
     tail -18 "$RUNNER_TEMP/wlr.log"
     tail -14 "$RUNNER_TEMP/portal.log"
-    echo "::warning::Portal did not return pixels on this compositor. Check the desktop backend and interactive authorization."
+    echo "Portal did not return pixels on this compositor"
+    exit 1
 fi
 wait "$client" || true

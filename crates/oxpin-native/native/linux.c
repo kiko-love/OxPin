@@ -26,7 +26,12 @@ static bool wayland(void){
 typedef struct { GMainLoop *loop; char *path; } PortalReply;
 static void received(GObject *source,GAsyncResult *result,gpointer data) {
     PortalReply *reply=data;
-    gchar *uri=xdp_portal_take_screenshot_finish(XDP_PORTAL(source),result,NULL);
+    GError *error=NULL;
+    gchar *uri=xdp_portal_take_screenshot_finish(XDP_PORTAL(source),result,&error);
+    if(error){
+        if(getenv("OXPIN_METRICS"))fprintf(stderr,"[oxpin] screenshot portal %s (%d)\n",g_quark_to_string(error->domain),error->code);
+        g_error_free(error);
+    }
     if(uri) {
         reply->path=g_filename_from_uri(uri,NULL,NULL);
         g_free(uri);
@@ -47,7 +52,9 @@ bool ox_portal_path(char *path,int capacity) {
     g_source_set_callback(timeout,expire_request,cancel,NULL);
     g_source_attach(timeout,context);
     if(portal){
-        xdp_portal_take_screenshot(portal,NULL,XDP_SCREENSHOT_FLAG_NONE,cancel,received,&reply);
+        // The compositor owns source selection and consent on each invocation.
+        // Do not request a blanket grant for unsandboxed applications.
+        xdp_portal_take_screenshot(portal,NULL,XDP_SCREENSHOT_FLAG_INTERACTIVE,cancel,received,&reply);
         g_main_loop_run(reply.loop);
         g_object_unref(portal);
     }
